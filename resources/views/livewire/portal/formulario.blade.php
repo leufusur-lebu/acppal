@@ -163,7 +163,58 @@ new #[Layout('layouts.portal')] class extends Component
             'embarcacion' => Embarcacion::find($this->embarcacionId),
             'proveedores' => Proveedor::query()->orderBy('razon_social')->get(),
             'tipos' => Solicitud::TIPOS_COMBUSTIBLE,
+            'dias' => $this->opcionesDeDia(),
+            'horas' => $this->opcionesDeHora(),
         ];
+    }
+
+    /** Próximos 14 días como botones (más la fecha guardada, si es otra). */
+    protected function opcionesDeDia(): array
+    {
+        $hoy = now()->startOfDay();
+        $dias = [];
+
+        for ($i = 0; $i < 14; $i++) {
+            $dia = $hoy->copy()->addDays($i);
+            $dias[$dia->format('Y-m-d')] = [
+                'arriba' => match ($i) {
+                    0 => 'Hoy',
+                    1 => 'Mañana',
+                    default => ucfirst($dia->translatedFormat('l')),
+                },
+                'abajo' => $dia->translatedFormat('j M'),
+            ];
+        }
+
+        if ($this->fecha !== '' && ! isset($dias[$this->fecha])) {
+            $dia = Carbon::parse($this->fecha);
+            $dias = [$this->fecha => [
+                'arriba' => ucfirst($dia->translatedFormat('l')),
+                'abajo' => $dia->translatedFormat('j M Y'),
+            ]] + $dias;
+        }
+
+        return $dias;
+    }
+
+    /** Horas cada 30 minutos (más las horas guardadas, si no calzan). */
+    protected function opcionesDeHora(): array
+    {
+        $horas = [];
+
+        for ($m = 0; $m < 24 * 60; $m += 30) {
+            $horas[] = sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+        }
+
+        foreach ([$this->hora_inicio, $this->hora_termino] as $hora) {
+            if ($hora !== '' && ! in_array($hora, $horas, true)) {
+                $horas[] = $hora;
+            }
+        }
+
+        sort($horas);
+
+        return $horas;
     }
 }; ?>
 
@@ -242,20 +293,41 @@ new #[Layout('layouts.portal')] class extends Component
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                        <x-input-label for="fecha" value="Fecha" />
-                        <x-text-input id="fecha" type="date" wire:model="fecha" class="mt-1 block w-full" />
-                        <x-input-error :messages="$errors->get('fecha')" class="mt-2" />
+                <fieldset>
+                    <legend class="block font-medium text-sm text-gray-700">Día de la faena</legend>
+                    <div class="mt-1 grid grid-cols-3 sm:grid-cols-7 gap-2">
+                        @foreach ($dias as $valor => $dia)
+                            <label wire:key="dia-{{ $valor }}" class="cursor-pointer">
+                                <input type="radio" wire:model="fecha" value="{{ $valor }}" class="peer sr-only">
+                                <span class="block rounded-md border border-gray-300 bg-white px-2 py-2 text-center text-sm leading-tight peer-checked:border-gray-800 peer-checked:bg-gray-800 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500">
+                                    <span class="block font-medium">{{ $dia['arriba'] }}</span>
+                                    <span class="block text-xs opacity-75">{{ $dia['abajo'] }}</span>
+                                </span>
+                            </label>
+                        @endforeach
                     </div>
+                    <x-input-error :messages="$errors->get('fecha')" class="mt-2" />
+                </fieldset>
+
+                <div class="grid grid-cols-2 gap-4">
                     <div>
                         <x-input-label for="hora_inicio" value="Hora de inicio" />
-                        <x-text-input id="hora_inicio" type="time" wire:model="hora_inicio" class="mt-1 block w-full" />
+                        <select id="hora_inicio" wire:model="hora_inicio" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                            <option value="">Elegir…</option>
+                            @foreach ($horas as $hora)
+                                <option value="{{ $hora }}">{{ $hora }}</option>
+                            @endforeach
+                        </select>
                         <x-input-error :messages="$errors->get('hora_inicio')" class="mt-2" />
                     </div>
                     <div>
                         <x-input-label for="hora_termino" value="Hora de término" />
-                        <x-text-input id="hora_termino" type="time" wire:model="hora_termino" class="mt-1 block w-full" />
+                        <select id="hora_termino" wire:model="hora_termino" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                            <option value="">Elegir…</option>
+                            @foreach ($horas as $hora)
+                                <option value="{{ $hora }}">{{ $hora }}</option>
+                            @endforeach
+                        </select>
                         <x-input-error :messages="$errors->get('hora_termino')" class="mt-2" />
                     </div>
                 </div>

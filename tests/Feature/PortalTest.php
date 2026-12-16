@@ -161,6 +161,24 @@ test('el capitán corrige una solicitud observada y la reenvía', function () {
         ->cantidad_litros->toBe(1500);
 });
 
+test('el formulario ofrece días con nombre y horas cada media hora', function () {
+    $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Observada)->create([
+        'inicio_programado' => now()->addDays(40)->setTime(7, 15),
+        'termino_programado' => now()->addDays(40)->setTime(9, 0),
+    ]);
+    Portal::iniciar($solicitud->persona, $solicitud->embarcacion);
+
+    Volt::test('portal.formulario', ['solicitud' => $solicitud])
+        ->assertSee('Hoy')
+        ->assertSee('Mañana')
+        ->assertSee('value="'.now()->addDays(13)->format('Y-m-d').'"', false)
+        ->assertSee('value="'.now()->addDays(40)->format('Y-m-d').'"', false)
+        ->assertSee('value="08:30"', false)
+        ->assertSee('value="07:15"', false)
+        ->assertSet('fecha', now()->addDays(40)->format('Y-m-d'))
+        ->assertSet('hora_inicio', '07:15');
+});
+
 test('el solicitante registra COMEX y FINEX desde el portal', function () {
     $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Autorizada)->create();
     Portal::iniciar($solicitud->persona, $solicitud->embarcacion);
