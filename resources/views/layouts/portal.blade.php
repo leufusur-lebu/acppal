@@ -13,7 +13,7 @@
                 <a href="{{ route('portal.ingresar') }}" wire:navigate class="font-semibold">
                     ACPPAL <span class="font-normal text-gray-500">· Faenas de combustible, Puerto de Lebu</span>
                 </a>
-                <a href="{{ route('login') }}" class="text-sm text-gray-500 hover:text-gray-800">Ingreso Capitanía y proveedores</a>
+                <a href="{{ route('login') }}" class="text-sm text-gray-500 hover:text-gray-800">Ingreso Capitanía, Administración y proveedores</a>
             </div>
         </header>
         <main class="max-w-4xl mx-auto px-4 py-8">
