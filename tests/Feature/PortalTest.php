@@ -7,6 +7,7 @@ use App\Models\Persona;
 use App\Models\Proveedor;
 use App\Models\Solicitud;
 use App\Support\Portal;
+use Illuminate\Support\Facades\Http;
 use Livewire\Volt\Volt;
 
 /** Responde la pregunta del captcha guardada en la sesión. */
@@ -188,4 +189,28 @@ test('un RUT conocido puede entrar solo a ver sus solicitudes tras el captcha', 
 
     expect(session('portal.persona_id'))->toBe($solicitud->persona_id)
         ->and(session('portal.embarcacion_id'))->toBeNull();
+});
+
+test('con claves de Turnstile el captcha se verifica con Cloudflare', function () {
+    config(['services.turnstile.site_key' => 'sitio', 'services.turnstile.secret_key' => 'secreto']);
+    Http::fake([
+        'challenges.cloudflare.com/*' => Http::sequence()
+            ->push(['success' => false])
+            ->push(['success' => true]),
+    ]);
+    $solicitud = Solicitud::factory()->create();
+
+    Volt::test('portal.ingresar')
+        ->set('rut', $solicitud->persona->rut)
+        ->call('identificar')
+        ->assertSet('pregunta', null)
+        ->set('captcha', 'token-malo')
+        ->call('verSolicitudes')
+        ->assertHasErrors('captcha')
+        ->assertDispatched('captcha-reiniciar')
+        ->set('captcha', 'token-bueno')
+        ->call('verSolicitudes')
+        ->assertRedirect(route('portal.solicitudes'));
+
+    Http::assertSent(fn ($request) => $request['secret'] === 'secreto' && $request['response'] === 'token-bueno');
 });

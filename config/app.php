@@ -65,7 +65,7 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
+    'timezone' => env('APP_TIMEZONE', 'America/Santiago'),
 
     /*
     |--------------------------------------------------------------------------
@@ -78,7 +78,14 @@ return [
     |
     */
 
-    'locale' => env('APP_LOCALE', 'en'),
+    /*
+    | Prefijo de ruta cuando la app se publica en una subcarpeta del dominio,
+    | por ejemplo "ACPPAL" para https://leufusur.com/ACPPAL. Vacío = raíz.
+    */
+
+    'prefijo' => trim((string) env('APP_PREFIX', ''), '/'),
+
+    'locale' => env('APP_LOCALE', 'es'),
 
     'fallback_locale' => env('APP_FALLBACK_LOCALE', 'en'),
 

@@ -36,7 +36,8 @@ new #[Layout('layouts.portal')] class extends Component
     public string $nombre_embarcacion = '';
     public string $senal_llamada = '';
 
-    public string $pregunta = '';
+    /** Pregunta de la suma, o null cuando se usa Turnstile. */
+    public ?string $pregunta = null;
     public string $captcha = '';
 
     public function mount(): void
@@ -110,13 +111,11 @@ new #[Layout('layouts.portal')] class extends Component
         ], [
             'nombre' => 'nombre',
             'matricula' => 'matrícula',
-            'captcha' => 'resultado',
+            'captcha' => 'verificación',
         ]);
 
         if (! Captcha::verificar($this->captcha)) {
-            $this->captcha = '';
-            $this->pregunta = Captcha::nueva();
-            $this->addError('captcha', 'El resultado no es correcto. Intenta con la nueva pregunta.');
+            $this->reiniciarCaptcha();
 
             return;
         }
@@ -153,15 +152,23 @@ new #[Layout('layouts.portal')] class extends Component
         abort_if($persona === null, 403);
 
         if (! Captcha::verificar($this->captcha)) {
-            $this->captcha = '';
-            $this->pregunta = Captcha::nueva();
-            $this->addError('captcha', 'Responde la verificación para ver tus solicitudes.');
+            $this->reiniciarCaptcha();
 
             return;
         }
 
         Portal::iniciar($persona);
         $this->redirectRoute('portal.solicitudes', navigate: true);
+    }
+
+    private function reiniciarCaptcha(): void
+    {
+        $this->captcha = '';
+        $this->pregunta = Captcha::nueva();
+        $this->dispatch('captcha-reiniciar');
+        $this->addError('captcha', $this->pregunta
+            ? 'El resultado no es correcto. Responde la nueva pregunta.'
+            : 'La verificación falló. Inténtalo de nuevo.');
     }
 
     public function with(): array
@@ -172,6 +179,7 @@ new #[Layout('layouts.portal')] class extends Component
             'persona' => $persona,
             'embarcaciones' => $persona?->embarcaciones ?? collect(),
             'calidades' => Rol::solicitantes(),
+            'turnstileSiteKey' => Captcha::usaTurnstile() ? config('services.turnstile.site_key') : null,
         ];
     }
 }; ?>
@@ -280,8 +288,20 @@ new #[Layout('layouts.portal')] class extends Component
             @endif
 
             <div>
-                <x-input-label for="captcha" :value="'Verificación: '.$pregunta" />
-                <x-text-input id="captcha" wire:model="captcha" inputmode="numeric" class="mt-1 block w-32" />
+                @if ($turnstileSiteKey)
+                    <div wire:ignore
+                         x-data="{ widget: null }"
+                         x-init="
+                            const dibujar = () => { widget = turnstile.render($el, { sitekey: @js($turnstileSiteKey), language: 'es', callback: (token) => $wire.set('captcha', token, false) }) };
+                            window.turnstile ? dibujar() : document.addEventListener('turnstile-listo', dibujar, { once: true });
+                         "
+                         x-on:captcha-reiniciar.window="window.turnstile && turnstile.reset(widget)"></div>
+                    <script>window.acppalTurnstile = () => document.dispatchEvent(new Event('turnstile-listo'));</script>
+                    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=acppalTurnstile&render=explicit" async defer></script>
+                @else
+                    <x-input-label for="captcha" :value="'Verificación: '.$pregunta" />
+                    <x-text-input id="captcha" wire:model="captcha" inputmode="numeric" class="mt-1 block w-32" />
+                @endif
                 <x-input-error :messages="$errors->get('captcha')" class="mt-2" />
             </div>
 

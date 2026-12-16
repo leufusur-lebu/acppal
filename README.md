@@ -47,12 +47,39 @@ composer run dev
 php artisan test
 ```
 
-## Despliegue en leufusur.com/ACPPAL
+## Despliegue en Dokploy (leufusur.com/ACPPAL)
 
-1. Subir el proyecto fuera de la carpeta pública (por ejemplo `~/acppal`) y ejecutar
-   `composer install --no-dev --optimize-autoloader` y `npm ci && npm run build`.
-2. Publicar la carpeta `public` en la ruta `/ACPPAL`: un enlace simbólico `public_html/ACPPAL -> ~/acppal/public`
-   en hosting compartido, o un `location /ACPPAL` en nginx si se despliega con Docker como Leufusur.
-3. En `.env`: `APP_URL=https://leufusur.com/ACPPAL`, `APP_ENV=production`, `APP_DEBUG=false`,
-   base de datos MySQL propia (no compartir tablas con Leufusur) y datos de correo.
-4. `php artisan migrate --force` y `php artisan optimize`.
+La imagen es la misma de Leufusur (`Dockerfile` + `docker/`): PHP 8.4-FPM y nginx, con SQLite en un volumen.
+Al arrancar, `docker/start.sh` aplica las migraciones y cachea la configuración.
+
+1. En el proyecto de Dokploy, crear una **Application** desde el repositorio `leufusur-lebu/acppal`,
+   rama `main`, build type **Dockerfile**.
+2. **Environment**:
+   ```
+   APP_NAME=ACPPAL
+   APP_ENV=production
+   APP_DEBUG=false
+   APP_KEY=base64:...          # generar con: php artisan key:generate --show
+   APP_URL=https://leufusur.com/ACPPAL
+   APP_PREFIX=ACPPAL
+   ASSET_URL=/ACPPAL
+   DB_CONNECTION=sqlite
+   DB_DATABASE=/var/www/storage/app/db/database.sqlite
+   SESSION_DRIVER=database
+   TURNSTILE_SITE_KEY=         # opcional: sin claves se usa la suma simple
+   TURNSTILE_SECRET_KEY=
+   ```
+3. **Volumes**: montar un volumen en `/var/www/storage/app/db` para que la base sobreviva a cada deploy.
+4. **Domains**: host `leufusur.com`, path `/ACPPAL`, puerto del contenedor `80`, **sin** quitar el prefijo
+   (Strip Path desactivado): la app ya espera las rutas con `/ACPPAL`.
+5. Primer deploy y luego, en la terminal del contenedor:
+   `php artisan acppal:crear-admin correo@dominio.cl "Nombre"` (muestra una contraseña temporal).
+   Desde la pantalla **Cuentas** se crean las cuentas de Capitanía y proveedores.
+
+Alternativa más simple: publicarla en un subdominio (por ejemplo `acppal.leufusur.com`) y dejar `APP_PREFIX` y `ASSET_URL` vacíos.
+
+## Captcha
+
+Sin claves, el portal pide una suma simple. Para producción, crear un widget en
+[Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) para `leufusur.com`
+y poner `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET_KEY`.
