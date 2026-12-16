@@ -12,7 +12,7 @@ new class extends Component
     {
         $logout();
 
-        $this->redirect('/', navigate: true);
+        $this->redirectRoute('portal.ingresar', navigate: true);
     }
 }; ?>
 
@@ -33,6 +33,14 @@ new class extends Component
                     <x-nav-link :href="route('solicitudes.index')" :active="request()->routeIs('solicitudes.*')" wire:navigate>
                         Solicitudes
                     </x-nav-link>
+                    @can('administrar')
+                        <x-nav-link :href="route('admin.cuentas')" :active="request()->routeIs('admin.cuentas')" wire:navigate>
+                            Cuentas
+                        </x-nav-link>
+                        <x-nav-link :href="route('admin.proveedores')" :active="request()->routeIs('admin.proveedores')" wire:navigate>
+                            Proveedores
+                        </x-nav-link>
+                    @endcan
                 </div>
             </div>
 
@@ -84,6 +92,14 @@ new class extends Component
             <x-responsive-nav-link :href="route('solicitudes.index')" :active="request()->routeIs('solicitudes.*')" wire:navigate>
                 Solicitudes
             </x-responsive-nav-link>
+            @can('administrar')
+                <x-responsive-nav-link :href="route('admin.cuentas')" :active="request()->routeIs('admin.cuentas')" wire:navigate>
+                    Cuentas
+                </x-responsive-nav-link>
+                <x-responsive-nav-link :href="route('admin.proveedores')" :active="request()->routeIs('admin.proveedores')" wire:navigate>
+                    Proveedores
+                </x-responsive-nav-link>
+            @endcan
         </div>
 
         <!-- Responsive Settings Options -->

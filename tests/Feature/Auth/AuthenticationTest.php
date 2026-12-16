@@ -66,7 +66,7 @@ test('users can logout', function () {
 
     $component
         ->assertHasNoErrors()
-        ->assertRedirect('/');
+        ->assertRedirect(route('portal.ingresar'));
 
     $this->assertGuest();
 });

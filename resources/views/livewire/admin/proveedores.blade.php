@@ -1,0 +1,156 @@
+<?php
+
+use App\Models\Proveedor;
+use App\Support\Rut;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\Layout;
+use Livewire\Volt\Component;
+
+/**
+ * Empresas abastecedoras y su autorización SEC (resolución 12.600, A.2 y B.1). Solo para la Administración.
+ */
+new #[Layout('layouts.app')] class extends Component
+{
+    public ?int $editandoId = null;
+
+    public string $razon_social = '';
+    public string $rut = '';
+    public string $telefono = '';
+    public string $sec_numero = '';
+    public string $sec_vence = '';
+
+    public function mount(): void
+    {
+        $this->authorize('administrar');
+    }
+
+    public function nuevo(): void
+    {
+        $this->reset();
+        $this->resetValidation();
+    }
+
+    public function editar(int $id): void
+    {
+        $proveedor = Proveedor::findOrFail($id);
+        $this->editandoId = $proveedor->id;
+        $this->razon_social = $proveedor->razon_social;
+        $this->rut = $proveedor->rut;
+        $this->telefono = (string) $proveedor->telefono;
+        $this->sec_numero = (string) $proveedor->sec_numero;
+        $this->sec_vence = (string) $proveedor->sec_vence?->format('Y-m-d');
+        $this->resetValidation();
+    }
+
+    public function guardar(): void
+    {
+        $this->authorize('administrar');
+        $this->rut = Rut::normalizar($this->rut) ?? $this->rut;
+
+        $datos = $this->validate([
+            'razon_social' => ['required', 'string', 'max:255'],
+            'rut' => ['required', new \App\Rules\RutValido, Rule::unique('proveedores', 'rut')->ignore($this->editandoId)],
+            'telefono' => ['nullable', 'string', 'max:30'],
+            'sec_numero' => ['nullable', 'string', 'max:50'],
+            'sec_vence' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $datos['sec_vence'] = $datos['sec_vence'] ?: null;
+
+        $proveedor = Proveedor::updateOrCreate(['id' => $this->editandoId], $datos);
+        session()->flash('estado', "Proveedor {$proveedor->razon_social} guardado.");
+        $this->nuevo();
+    }
+
+    public function with(): array
+    {
+        return ['proveedores' => Proveedor::query()->withCount('usuarios')->orderBy('razon_social')->get()];
+    }
+}; ?>
+
+<div>
+    <x-slot name="header">
+        <h2 class="font-semibold text-xl text-gray-800 leading-tight">Proveedores de combustible</h2>
+    </x-slot>
+
+    <div class="py-8">
+        <div class="max-w-6xl mx-auto sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2 space-y-4">
+                @if (session('estado'))
+                    <div class="rounded-md bg-green-50 p-4 text-sm text-green-700">{{ session('estado') }}</div>
+                @endif
+
+                <div class="bg-white shadow-sm sm:rounded-lg overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm">
+                        <thead class="bg-gray-50 text-left text-gray-600">
+                            <tr>
+                                <th class="px-4 py-3 font-medium">Razón social</th>
+                                <th class="px-4 py-3 font-medium">RUT</th>
+                                <th class="px-4 py-3 font-medium">Autorización SEC</th>
+                                <th class="px-4 py-3 font-medium">Cuentas</th>
+                                <th class="px-4 py-3"></th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            @forelse ($proveedores as $proveedor)
+                                <tr wire:key="proveedor-{{ $proveedor->id }}">
+                                    <td class="px-4 py-3">{{ $proveedor->razon_social }}</td>
+                                    <td class="px-4 py-3">{{ $proveedor->rut }}</td>
+                                    <td class="px-4 py-3">
+                                        {{ $proveedor->sec_numero ?? 'Sin número' }}
+                                        @if ($proveedor->sec_vence)
+                                            <span @class(['text-red-600 font-medium' => ! $proveedor->secVigenteAl(now()), 'text-gray-500' => $proveedor->secVigenteAl(now())])>
+                                                · vence {{ $proveedor->sec_vence->format('d-m-Y') }}
+                                            </span>
+                                        @else
+                                            <span class="text-red-600">· sin vencimiento registrado</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-4 py-3">{{ $proveedor->usuarios_count }}</td>
+                                    <td class="px-4 py-3 text-right"><button type="button" wire:click="editar({{ $proveedor->id }})" class="text-indigo-600 hover:underline">Editar</button></td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="5" class="px-4 py-8 text-center text-gray-500">No hay proveedores registrados.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la autorización SEC del proveedor vence antes de la fecha de la faena.</p>
+            </div>
+
+            <form wire:submit="guardar" class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4 self-start">
+                <h3 class="font-medium text-gray-900">{{ $editandoId ? 'Editar proveedor' : 'Nuevo proveedor' }}</h3>
+                <div>
+                    <x-input-label for="razon_social" value="Razón social" />
+                    <x-text-input id="razon_social" wire:model="razon_social" class="mt-1 block w-full" />
+                    <x-input-error :messages="$errors->get('razon_social')" class="mt-2" />
+                </div>
+                <div>
+                    <x-input-label for="rut" value="RUT" />
+                    <x-text-input id="rut" wire:model="rut" placeholder="76.123.456-0" class="mt-1 block w-full" />
+                    <x-input-error :messages="$errors->get('rut')" class="mt-2" />
+                </div>
+                <div>
+                    <x-input-label for="telefono" value="Teléfono" />
+                    <x-text-input id="telefono" wire:model="telefono" class="mt-1 block w-full" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <x-input-label for="sec_numero" value="N.° autorización SEC" />
+                        <x-text-input id="sec_numero" wire:model="sec_numero" class="mt-1 block w-full" />
+                    </div>
+                    <div>
+                        <x-input-label for="sec_vence" value="Vence" />
+                        <x-text-input id="sec_vence" type="date" wire:model="sec_vence" class="mt-1 block w-full" />
+                        <x-input-error :messages="$errors->get('sec_vence')" class="mt-2" />
+                    </div>
+                </div>
+                <div class="flex justify-end gap-3">
+                    @if ($editandoId)
+                        <x-secondary-button type="button" wire:click="nuevo">Cancelar</x-secondary-button>
+                    @endif
+                    <x-primary-button>Guardar</x-primary-button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
