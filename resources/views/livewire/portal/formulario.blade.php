@@ -2,21 +2,25 @@
 
 use App\Enums\EstadoSolicitud;
 use App\Exceptions\TransicionNoPermitida;
+use App\Models\Embarcacion;
 use App\Models\Proveedor;
 use App\Models\Solicitud;
+use App\Support\Portal;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 /**
- * Formulario del Anexo A: crea o corrige una solicitud (Borrador u Observada).
+ * Formulario del Anexo A en el portal público. Crea y envía la solicitud, o corrige una observada.
  */
-new #[Layout('layouts.app')] class extends Component
+new #[Layout('layouts.portal')] class extends Component
 {
     public ?Solicitud $solicitud = null;
 
-    public string $embarcacion_id = '';
+    public int $embarcacionId;
+
     public string $proveedor_id = '';
     public string $sitio = '';
     public string $posicion_abarloada = '1';
@@ -34,14 +38,19 @@ new #[Layout('layouts.app')] class extends Component
 
     public function mount(?Solicitud $solicitud = null): void
     {
-        $usuario = auth()->user();
-        abort_unless($usuario->rol->esSolicitante(), 403);
+        $persona = Portal::persona();
+
+        if ($persona === null) {
+            $this->redirectRoute('portal.ingresar', navigate: true);
+
+            return;
+        }
 
         if ($solicitud?->exists) {
-            abort_unless($solicitud->esEditablePor($usuario), 403);
+            abort_unless($solicitud->esEditablePor($persona), 403);
             $this->solicitud = $solicitud;
+            $this->embarcacionId = $solicitud->embarcacion_id;
             $this->fill([
-                'embarcacion_id' => (string) $solicitud->embarcacion_id,
                 'proveedor_id' => (string) $solicitud->proveedor_id,
                 'sitio' => $solicitud->sitio,
                 'posicion_abarloada' => (string) $solicitud->posicion_abarloada,
@@ -55,18 +64,26 @@ new #[Layout('layouts.app')] class extends Component
                 'vigilancia_motivo' => (string) $solicitud->vigilancia_motivo,
                 'rancho_a_la_gira' => (string) $solicitud->rancho_a_la_gira,
                 'responsable_vigilancia' => $solicitud->responsable_vigilancia,
-                'declaracion_seguridad' => $solicitud->declaracion_seguridad_aceptada_at !== null,
             ]);
-        } else {
-            $this->solicitud = null;
-            $this->embarcacion_id = (string) ($usuario->embarcacionesDisponibles()->value('id') ?? '');
+
+            return;
         }
+
+        $embarcacion = Portal::embarcacion($persona);
+
+        if ($embarcacion === null) {
+            $this->redirectRoute('portal.ingresar', navigate: true);
+
+            return;
+        }
+
+        $this->solicitud = null;
+        $this->embarcacionId = $embarcacion->id;
     }
 
     protected function rules(): array
     {
         return [
-            'embarcacion_id' => ['required', Rule::in(auth()->user()->embarcacionesDisponibles()->pluck('id')->map(fn ($id) => (string) $id))],
             'proveedor_id' => ['required', 'exists:proveedores,id'],
             'sitio' => ['required', 'string', 'max:255'],
             'posicion_abarloada' => ['required', 'integer', 'between:1,'.Solicitud::POSICION_MAXIMA],
@@ -94,13 +111,16 @@ new #[Layout('layouts.app')] class extends Component
         ];
     }
 
-    public function guardar(bool $enviar = false): void
+    public function enviar(): void
     {
         $this->validate();
-        $usuario = auth()->user();
+        $persona = Portal::persona();
+        abort_if($persona === null, 403);
+
+        $calidad = $persona->calidadEn($this->embarcacionId);
+        abort_if($calidad === null, 403);
 
         $datos = [
-            'embarcacion_id' => (int) $this->embarcacion_id,
             'proveedor_id' => (int) $this->proveedor_id,
             'sitio' => $this->sitio,
             'posicion_abarloada' => (int) $this->posicion_abarloada,
@@ -113,33 +133,34 @@ new #[Layout('layouts.app')] class extends Component
             'vigilancia_motivo' => $this->vigilancia_especial ? $this->vigilancia_motivo : null,
             'rancho_a_la_gira' => $this->rancho_a_la_gira ?: null,
             'responsable_vigilancia' => $this->responsable_vigilancia,
-            'declaracion_seguridad_aceptada_at' => $this->solicitud?->declaracion_seguridad_aceptada_at ?? now(),
+            'declaracion_seguridad_aceptada_at' => now(),
         ];
 
-        $solicitud = $this->solicitud ?? new Solicitud(['solicitante_id' => $usuario->id]);
-        $solicitud->fill($datos);
-        $solicitud->solicitante_id ??= $usuario->id;
-        $solicitud->save();
+        $solicitud = $this->solicitud ?? new Solicitud([
+            'embarcacion_id' => $this->embarcacionId,
+            'persona_id' => $persona->id,
+            'calidad_solicitante' => $calidad,
+        ]);
 
-        if ($enviar) {
-            try {
-                $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $usuario);
-            } catch (TransicionNoPermitida $e) {
-                $this->addError('envio', $e->getMessage());
-                $this->solicitud = $solicitud;
+        try {
+            DB::transaction(function () use ($solicitud, $datos, $persona) {
+                $solicitud->fill($datos)->save();
+                $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $persona);
+            });
+        } catch (TransicionNoPermitida $e) {
+            $this->addError('envio', $e->getMessage());
 
-                return;
-            }
+            return;
         }
 
-        session()->flash('estado', $enviar ? 'Solicitud enviada a la Capitanía.' : 'Borrador guardado.');
-        $this->redirectRoute('solicitudes.ver', $solicitud, navigate: true);
+        session()->flash('estado', 'Solicitud enviada a la Capitanía de Puerto.');
+        $this->redirectRoute('portal.ver', $solicitud, navigate: true);
     }
 
     public function with(): array
     {
         return [
-            'embarcaciones' => auth()->user()->embarcacionesDisponibles()->orderBy('nombre')->get(),
+            'embarcacion' => Embarcacion::find($this->embarcacionId),
             'proveedores' => Proveedor::query()->orderBy('razon_social')->get(),
             'tipos' => Solicitud::TIPOS_COMBUSTIBLE,
         ];
@@ -147,36 +168,30 @@ new #[Layout('layouts.app')] class extends Component
 }; ?>
 
 <div>
-    <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 leading-tight">
-            {{ $solicitud ? "Corregir solicitud #{$solicitud->id}" : 'Nueva solicitud' }}
-            <span class="block text-sm font-normal text-gray-500">Anexo A: autorización para faena de combustible</span>
-        </h2>
-    </x-slot>
+    <div class="mb-6">
+        <h1 class="text-2xl font-semibold">{{ $solicitud ? "Corregir solicitud #{$solicitud->id}" : 'Nueva solicitud' }}</h1>
+        <p class="text-sm text-gray-500">Anexo A: autorización para faena de combustible</p>
+    </div>
 
-    <div class="py-8">
-        <form wire:submit="guardar(false)" class="max-w-3xl mx-auto sm:px-6 lg:px-8 space-y-6">
+    <div>
+        <form wire:submit="enviar" class="space-y-6">
             @error('envio')
                 <div class="rounded-md bg-red-50 p-4 text-sm text-red-700">{{ $message }}</div>
             @enderror
 
+            @if ($solicitud?->estado === \App\Enums\EstadoSolicitud::Observada)
+                <div class="rounded-md bg-yellow-50 p-4 text-sm text-yellow-800">
+                    Observación de la Capitanía: {{ $solicitud->historial()->first()?->motivo }}
+                </div>
+            @endif
+
             <section class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4">
                 <h3 class="font-medium text-gray-900">Embarcación y proveedor</h3>
 
-                @if ($embarcaciones->isEmpty())
-                    <p class="text-sm text-red-600">No tienes embarcaciones asignadas. Pide a la Administración que te asigne una.</p>
-                @endif
-
-                <div>
-                    <x-input-label for="embarcacion_id" value="Embarcación" />
-                    <select id="embarcacion_id" wire:model="embarcacion_id" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
-                        <option value="">Elige una embarcación</option>
-                        @foreach ($embarcaciones as $embarcacion)
-                            <option value="{{ $embarcacion->id }}">{{ $embarcacion->nombre }} · {{ $embarcacion->matricula }} · {{ $embarcacion->senal_llamada }}</option>
-                        @endforeach
-                    </select>
-                    <x-input-error :messages="$errors->get('embarcacion_id')" class="mt-2" />
-                </div>
+                <p class="text-sm">
+                    <strong>{{ $embarcacion->matricula }}</strong> · {{ $embarcacion->nombre }}
+                    @if ($embarcacion->senal_llamada) · Señal de llamada {{ $embarcacion->senal_llamada }} @endif
+                </p>
 
                 <div>
                     <x-input-label for="proveedor_id" value="Empresa que efectuará la faena" />
@@ -289,9 +304,9 @@ new #[Layout('layouts.app')] class extends Component
                 <x-input-error :messages="$errors->get('declaracion_seguridad')" class="mt-2" />
             </section>
 
-            <div class="flex items-center justify-end gap-3">
-                <x-secondary-button type="submit">Guardar borrador</x-secondary-button>
-                <x-primary-button type="button" wire:click="guardar(true)">Enviar a Capitanía</x-primary-button>
+            <div class="flex items-center justify-between gap-3">
+                <a href="{{ route('portal.solicitudes') }}" wire:navigate class="text-sm text-gray-600 hover:underline">Volver a mis solicitudes</a>
+                <x-primary-button>Enviar a Capitanía</x-primary-button>
             </div>
         </form>
     </div>

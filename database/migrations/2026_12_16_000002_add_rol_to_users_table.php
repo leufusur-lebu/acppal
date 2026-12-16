@@ -9,11 +9,10 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
-            $table->string('rol')->default('armador')->after('email');
-            $table->string('rut', 12)->nullable()->after('rol');
-            $table->string('telefono')->nullable()->after('rut');
+            // Solo Capitanía, Administración y proveedores tienen cuenta
+            $table->string('rol')->default('administracion')->after('email');
             // Solo para usuarios con rol proveedor: empresa a la que pertenecen
-            $table->foreignId('proveedor_id')->nullable()->after('telefono')->constrained('proveedores')->nullOnDelete();
+            $table->foreignId('proveedor_id')->nullable()->after('rol')->constrained('proveedores')->nullOnDelete();
         });
     }
 
@@ -21,7 +20,7 @@ return new class extends Migration
     {
         Schema::table('users', function (Blueprint $table) {
             $table->dropConstrainedForeignId('proveedor_id');
-            $table->dropColumn(['rol', 'rut', 'telefono']);
+            $table->dropColumn('rol');
         });
     }
 };

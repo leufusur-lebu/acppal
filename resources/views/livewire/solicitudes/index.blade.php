@@ -40,12 +40,6 @@ new #[Layout('layouts.app')] class extends Component
     <x-slot name="header">
         <div class="flex items-center justify-between">
             <h2 class="font-semibold text-xl text-gray-800 leading-tight">Solicitudes de faena de combustible</h2>
-            @if ($usuario->rol->esSolicitante())
-                <a href="{{ route('solicitudes.crear') }}" wire:navigate
-                   class="inline-flex items-center px-4 py-2 bg-gray-800 rounded-md text-xs font-semibold text-white uppercase tracking-widest hover:bg-gray-700">
-                    Nueva solicitud
-                </a>
-            @endif
         </div>
     </x-slot>
 
@@ -66,7 +60,7 @@ new #[Layout('layouts.app')] class extends Component
                     <thead class="bg-gray-50 text-left text-gray-600">
                         <tr>
                             <th class="px-4 py-3 font-medium">N.°</th>
-                            <th class="px-4 py-3 font-medium">Embarcación</th>
+                            <th class="px-4 py-3 font-medium">Matrícula</th>
                             <th class="px-4 py-3 font-medium">Fecha y horario</th>
                             <th class="px-4 py-3 font-medium">Sitio</th>
                             <th class="px-4 py-3 font-medium">Litros</th>
@@ -80,7 +74,7 @@ new #[Layout('layouts.app')] class extends Component
                                 <td class="px-4 py-3">
                                     <a href="{{ route('solicitudes.ver', $solicitud) }}" wire:navigate class="text-indigo-600 hover:underline">#{{ $solicitud->id }}</a>
                                 </td>
-                                <td class="px-4 py-3">{{ $solicitud->embarcacion->nombre }} <span class="text-gray-500">{{ $solicitud->embarcacion->matricula }}</span></td>
+                                <td class="px-4 py-3">{{ $solicitud->embarcacion->matricula }} <span class="text-gray-500">{{ $solicitud->embarcacion->nombre }}</span></td>
                                 <td class="px-4 py-3">{{ $solicitud->inicio_programado->format('d-m-Y H:i') }} a {{ $solicitud->termino_programado->format('H:i') }}</td>
                                 <td class="px-4 py-3">{{ $solicitud->sitio }} ({{ $solicitud->posicion_abarloada }}.ª)</td>
                                 <td class="px-4 py-3">{{ number_format($solicitud->cantidad_litros, 0, ',', '.') }}</td>

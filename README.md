@@ -8,8 +8,7 @@ Cubre solo el proceso de autorización: no incluye inventario ni pagos.
 
 | Estado | Quién lo mueve | Qué significa |
 | --- | --- | --- |
-| Borrador | Armador o capitán | Completa el Anexo A |
-| Enviada | Armador o capitán | La Capitanía la revisa |
+| Enviada | Armador o capitán, desde el portal | La Capitanía la revisa |
 | Observada | Capitanía (con motivo) | Vuelve al solicitante para corregir y reenviar |
 | Rechazada | Capitanía (con motivo) | Termina |
 | Autorizada | Capitanía | El proveedor la ve como **Pendiente** |
@@ -25,10 +24,14 @@ Cada cambio de estado queda en el historial con usuario, fecha y motivo.
 
 La lógica está en `app/Enums/EstadoSolicitud.php` (transiciones y roles) y `app/Models/Solicitud.php`.
 
-## Roles
+## Quién ingresa y cómo
 
-`armador`, `capitan`, `capitania`, `administracion`, `proveedor` (columna `rol` en `users`).
-No hay registro público: los usuarios los crea la administración.
+- **Armadores y capitanes** no tienen cuenta. En el portal público (`/`) ingresan su RUT; la primera vez
+  indican su nombre, si son armador o capitán y la matrícula. Con un captcha simple pasan al formulario del Anexo A.
+  Las siguientes veces basta el RUT: el sistema muestra sus matrículas para elegir o permite ingresar otra.
+  El control se lleva por matrícula: con su RUT ven y gestionan las solicitudes de sus matrículas
+  (corregir una observada, cancelar, COMEX y FINEX).
+- **Capitanía, Administración y proveedores** ingresan con usuario y contraseña (`/login`), creados por la administración.
 
 ## Desarrollo
 
@@ -38,7 +41,7 @@ Requiere PHP 8.3 o superior (el hosting de Leufusur usa 8.4), Composer y Node.
 composer install
 cp .env.example .env && php artisan key:generate
 touch database/database.sqlite
-php artisan migrate --seed   # usuarios demo: armador@, capitan@, capitania@, administracion@, proveedor@acppal.test (clave "password")
+php artisan migrate --seed   # cuentas demo: capitania@, administracion@, proveedor@acppal.test (clave "password"); RUT demo 11.111.111-1
 npm install && npm run build
 composer run dev
 php artisan test

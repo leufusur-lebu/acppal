@@ -3,6 +3,7 @@
 use App\Enums\EstadoSolicitud;
 use App\Enums\Rol;
 use App\Exceptions\TransicionNoPermitida;
+use App\Models\Persona;
 use App\Models\Proveedor;
 use App\Models\Solicitud;
 use App\Models\User;
@@ -14,9 +15,9 @@ function usuario(Rol $rol): User
 
 test('el camino principal llega a Terminada y deja historial', function () {
     $solicitud = Solicitud::factory()->create();
-    $armador = $solicitud->embarcacion->armador;
-    $capitan = usuario(Rol::Capitan);
-    $solicitud->embarcacion->capitanes()->attach($capitan);
+    $armador = $solicitud->persona;
+    $capitan = Persona::factory()->create();
+    $capitan->vincular($solicitud->embarcacion, Rol::Capitan);
     $proveedor = User::factory()->proveedorDe($solicitud->proveedor)->create();
 
     $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $armador);
@@ -31,14 +32,16 @@ test('el camino principal llega a Terminada y deja historial', function () {
         ->and($solicitud->comex_at)->not->toBeNull()
         ->and($solicitud->finex_at)->not->toBeNull()
         ->and($solicitud->terminada_at)->not->toBeNull()
-        ->and($solicitud->historial()->count())->toBe(4);
+        ->and($solicitud->historial()->count())->toBe(4)
+        ->and($solicitud->historial()->reorder('id')->first()->autor())->toBe($armador->nombre);
 });
 
-test('solo la Capitanía autoriza', function (Rol $rol) {
+test('solo la Capitanía autoriza', function () {
     $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Enviada)->create();
 
-    $solicitud->cambiarEstado(EstadoSolicitud::Autorizada, usuario($rol));
-})->with([Rol::Administracion, Rol::Armador, Rol::Capitan])->throws(TransicionNoPermitida::class);
+    expect(fn () => $solicitud->cambiarEstado(EstadoSolicitud::Autorizada, usuario(Rol::Administracion)))->toThrow(TransicionNoPermitida::class)
+        ->and(fn () => $solicitud->cambiarEstado(EstadoSolicitud::Autorizada, $solicitud->persona))->toThrow(TransicionNoPermitida::class);
+});
 
 test('el proveedor ve la faena autorizada como Pendiente y puede marcarla terminada', function () {
     $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Autorizada)->create();
@@ -78,29 +81,29 @@ test('una solicitud observada vuelve a enviarse tras corregirla', function () {
     $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Enviada)->create();
     $solicitud->cambiarEstado(EstadoSolicitud::Observada, usuario(Rol::Capitania), 'Falta el responsable de vigilancia');
 
-    $armador = $solicitud->embarcacion->armador;
+    $armador = $solicitud->persona;
     expect($solicitud->esEditablePor($armador))->toBeTrue();
 
     $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $armador);
     expect($solicitud->fresh()->estado)->toBe(EstadoSolicitud::Enviada);
 });
 
-test('un armador no puede enviar solicitudes de embarcaciones ajenas', function () {
+test('una persona sin vínculo con la matrícula no puede enviar la solicitud', function () {
     $solicitud = Solicitud::factory()->create();
 
-    $solicitud->cambiarEstado(EstadoSolicitud::Enviada, usuario(Rol::Armador));
+    $solicitud->cambiarEstado(EstadoSolicitud::Enviada, Persona::factory()->create());
 })->throws(TransicionNoPermitida::class);
 
 test('no se envía sin declaración de seguridad', function () {
     $solicitud = Solicitud::factory()->create(['declaracion_seguridad_aceptada_at' => null]);
 
-    $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $solicitud->embarcacion->armador);
+    $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $solicitud->persona);
 })->throws(TransicionNoPermitida::class, 'declaración');
 
 test('no se envía más allá de la 3.ª posición abarloada', function () {
     $solicitud = Solicitud::factory()->create(['posicion_abarloada' => 4]);
 
-    $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $solicitud->embarcacion->armador);
+    $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $solicitud->persona);
 })->throws(TransicionNoPermitida::class, '3.ª');
 
 test('no se autoriza si la SEC del proveedor está vencida', function () {

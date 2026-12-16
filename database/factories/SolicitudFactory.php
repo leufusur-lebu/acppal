@@ -3,7 +3,9 @@
 namespace Database\Factories;
 
 use App\Enums\EstadoSolicitud;
+use App\Enums\Rol;
 use App\Models\Embarcacion;
+use App\Models\Persona;
 use App\Models\Proveedor;
 use App\Models\Solicitud;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -19,7 +21,8 @@ class SolicitudFactory extends Factory
 
         return [
             'embarcacion_id' => Embarcacion::factory(),
-            'solicitante_id' => fn (array $atributos) => Embarcacion::find($atributos['embarcacion_id'])->armador_id,
+            'persona_id' => Persona::factory(),
+            'calidad_solicitante' => Rol::Armador,
             'proveedor_id' => Proveedor::factory(),
             'sitio' => 'Muelle principal',
             'posicion_abarloada' => 1,
@@ -31,6 +34,14 @@ class SolicitudFactory extends Factory
             'responsable_vigilancia' => fake()->name(),
             'declaracion_seguridad_aceptada_at' => now(),
         ];
+    }
+
+    /** El solicitante queda vinculado a la matrícula con la calidad indicada. */
+    public function configure(): static
+    {
+        return $this->afterCreating(function (Solicitud $solicitud) {
+            $solicitud->persona->vincular($solicitud->embarcacion, $solicitud->calidad_solicitante);
+        });
     }
 
     public function enEstado(EstadoSolicitud $estado): static

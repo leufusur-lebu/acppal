@@ -1,5 +1,5 @@
 <?php
 
-it('redirige la raíz a las solicitudes', function () {
-    $this->get('/')->assertRedirect('/solicitudes');
+it('muestra el portal de solicitudes en la raíz', function () {
+    $this->get('/')->assertOk()->assertSee('Tu RUT');
 });

@@ -6,11 +6,10 @@ use Database\Factories\EmbarcacionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['nombre', 'senal_llamada', 'matricula', 'armador_id'])]
+#[Fillable(['matricula', 'nombre', 'senal_llamada'])]
 class Embarcacion extends Model
 {
     /** @use HasFactory<EmbarcacionFactory> */
@@ -18,18 +17,20 @@ class Embarcacion extends Model
 
     protected $table = 'embarcaciones';
 
-    public function armador(): BelongsTo
+    /** Armadores y capitanes vinculados por RUT, con su calidad en el pivote. */
+    public function personas(): BelongsToMany
     {
-        return $this->belongsTo(User::class, 'armador_id');
-    }
-
-    public function capitanes(): BelongsToMany
-    {
-        return $this->belongsToMany(User::class, 'capitan_embarcacion');
+        return $this->belongsToMany(Persona::class)->withPivot('calidad')->withTimestamps();
     }
 
     public function solicitudes(): HasMany
     {
         return $this->hasMany(Solicitud::class);
+    }
+
+    /** Matrícula en mayúsculas y sin espacios sobrantes, para que el control por matrícula no duplique. */
+    public static function normalizarMatricula(string $matricula): string
+    {
+        return mb_strtoupper(preg_replace('/\s+/', ' ', trim($matricula)));
     }
 }

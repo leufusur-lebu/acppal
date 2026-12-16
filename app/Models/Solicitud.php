@@ -20,7 +20,8 @@ use Illuminate\Support\Facades\DB;
  */
 #[Fillable([
     'embarcacion_id',
-    'solicitante_id',
+    'persona_id',
+    'calidad_solicitante',
     'proveedor_id',
     'sitio',
     'posicion_abarloada',
@@ -58,6 +59,7 @@ class Solicitud extends Model
     {
         return [
             'estado' => EstadoSolicitud::class,
+            'calidad_solicitante' => Rol::class,
             'inicio_programado' => 'datetime',
             'termino_programado' => 'datetime',
             'vigilancia_especial' => 'boolean',
@@ -75,9 +77,10 @@ class Solicitud extends Model
         return $this->belongsTo(Embarcacion::class);
     }
 
-    public function solicitante(): BelongsTo
+    /** Armador o capitán que solicitó. */
+    public function persona(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'solicitante_id');
+        return $this->belongsTo(Persona::class);
     }
 
     public function proveedor(): BelongsTo
@@ -96,58 +99,76 @@ class Solicitud extends Model
     }
 
     /**
-     * Solicitudes que el usuario puede ver según su rol.
+     * Solicitudes que un usuario con cuenta puede ver según su rol.
      *
      * @param  Builder<Solicitud>  $query
      */
     public function scopeVisiblesPara(Builder $query, User $usuario): void
     {
         match ($usuario->rol) {
-            Rol::Armador => $query->whereHas('embarcacion', fn ($q) => $q->where('armador_id', $usuario->id)),
-            Rol::Capitan => $query->whereHas('embarcacion.capitanes', fn ($q) => $q->whereKey($usuario->id)),
             Rol::Capitania, Rol::Administracion => $query->where('estado', '!=', EstadoSolicitud::Borrador),
             Rol::Proveedor => $query
                 ->where('proveedor_id', $usuario->proveedor_id ?? 0)
                 ->whereIn('estado', [EstadoSolicitud::Autorizada, EstadoSolicitud::EnFaena, EstadoSolicitud::Suspendida, EstadoSolicitud::Terminada]),
+            default => $query->whereRaw('1 = 0'),
         };
-    }
-
-    public function esVisiblePara(User $usuario): bool
-    {
-        return static::query()->visiblesPara($usuario)->whereKey($this->id)->exists();
-    }
-
-    /** El usuario está vinculado a esta solicitud (dueño, capitán asignado o proveedor elegido). */
-    public function estaVinculadoA(User $usuario): bool
-    {
-        return match ($usuario->rol) {
-            Rol::Armador => $this->embarcacion->armador_id === $usuario->id,
-            Rol::Capitan => $this->embarcacion->capitanes()->whereKey($usuario->id)->exists(),
-            Rol::Proveedor => $usuario->proveedor_id !== null && $this->proveedor_id === $usuario->proveedor_id,
-            Rol::Capitania, Rol::Administracion => true,
-        };
-    }
-
-    public function esEditablePor(User $usuario): bool
-    {
-        return in_array($this->estado, [EstadoSolicitud::Borrador, EstadoSolicitud::Observada], true)
-            && $usuario->rol?->esSolicitante()
-            && $this->estaVinculadoA($usuario);
     }
 
     /**
-     * Estados a los que el usuario puede llevar esta solicitud.
+     * Solicitudes de las matrículas vinculadas a una persona (el control se lleva por matrícula).
+     *
+     * @param  Builder<Solicitud>  $query
+     */
+    public function scopeDeMatriculasDe(Builder $query, Persona $persona): void
+    {
+        $query->whereIn('embarcacion_id', $persona->embarcaciones()->select('embarcaciones.id'));
+    }
+
+    public function esVisiblePara(User|Persona $actor): bool
+    {
+        return $actor instanceof Persona
+            ? $this->rolDe($actor) !== null
+            : static::query()->visiblesPara($actor)->whereKey($this->id)->exists();
+    }
+
+    /**
+     * Rol con que el actor interviene en esta solicitud: el de su cuenta, o la calidad
+     * (armador o capitán) con que su RUT está vinculado a la matrícula. Null si no tiene vínculo.
+     */
+    public function rolDe(User|Persona $actor): ?Rol
+    {
+        if ($actor instanceof Persona) {
+            return $actor->calidadEn($this->embarcacion_id);
+        }
+
+        return match ($actor->rol) {
+            Rol::Capitania, Rol::Administracion => $actor->rol,
+            Rol::Proveedor => $actor->proveedor_id !== null && $this->proveedor_id === $actor->proveedor_id ? Rol::Proveedor : null,
+            default => null,
+        };
+    }
+
+    public function esEditablePor(User|Persona $actor): bool
+    {
+        return in_array($this->estado, [EstadoSolicitud::Borrador, EstadoSolicitud::Observada], true)
+            && $this->rolDe($actor)?->esSolicitante() === true;
+    }
+
+    /**
+     * Estados a los que el actor puede llevar esta solicitud.
      *
      * @return list<EstadoSolicitud>
      */
-    public function accionesDisponiblesPara(User $usuario): array
+    public function accionesDisponiblesPara(User|Persona $actor): array
     {
-        if (! $this->estaVinculadoA($usuario)) {
+        $rol = $this->rolDe($actor);
+
+        if ($rol === null) {
             return [];
         }
 
         return collect($this->estado->transiciones())
-            ->filter(fn (array $roles) => in_array($usuario->rol, $roles, true))
+            ->filter(fn (array $roles) => in_array($rol, $roles, true))
             ->keys()
             ->map(fn (string $valor) => EstadoSolicitud::from($valor))
             ->values()
@@ -162,9 +183,9 @@ class Solicitud extends Model
      *
      * @throws TransicionNoPermitida
      */
-    public function cambiarEstado(EstadoSolicitud $destino, User $usuario, ?string $motivo = null, array $datos = []): void
+    public function cambiarEstado(EstadoSolicitud $destino, User|Persona $actor, ?string $motivo = null, array $datos = []): void
     {
-        if (! $this->estado->puedePasarA($destino, $usuario->rol) || ! $this->estaVinculadoA($usuario)) {
+        if (! $this->estado->puedePasarA($destino, $this->rolDe($actor))) {
             throw new TransicionNoPermitida(
                 "No puedes pasar la solicitud de {$this->estado->etiqueta()} a {$destino->etiqueta()}."
             );
@@ -178,20 +199,21 @@ class Solicitud extends Model
 
         $this->validarReglasPara($destino);
 
-        DB::transaction(function () use ($destino, $usuario, $motivo, $datos) {
+        DB::transaction(function () use ($destino, $actor, $motivo, $datos) {
             $anterior = $this->estado;
 
             match ($destino) {
                 EstadoSolicitud::Enviada => $this->enviada_at = now(),
                 EstadoSolicitud::Autorizada => $this->forceFill([
-                    'autorizada_por_id' => $usuario->id,
+                    'autorizada_por_id' => $actor->id,
                     'autorizada_at' => now(),
                     'folio_capitania' => $datos['folio_capitania'] ?? null,
                     'inspeccion_polmar' => $datos['inspeccion_polmar'] ?? null,
                 ]),
                 EstadoSolicitud::EnFaena => $this->forceFill([
                     'comex_at' => $this->comex_at ?? now(),
-                    'aviso_canal' => $datos['aviso_canal'] ?? $this->aviso_canal,
+                    // Al reanudar una faena suspendida se mantiene el aviso original
+                    'aviso_canal' => $this->comex_at ? $this->aviso_canal : ($datos['aviso_canal'] ?? null),
                 ]),
                 EstadoSolicitud::Terminada => $this->terminada_at = now(),
                 default => null,
@@ -201,7 +223,8 @@ class Solicitud extends Model
             $this->save();
 
             $this->historial()->create([
-                'user_id' => $usuario->id,
+                'user_id' => $actor instanceof User ? $actor->id : null,
+                'persona_id' => $actor instanceof Persona ? $actor->id : null,
                 'estado_anterior' => $anterior,
                 'estado_nuevo' => $destino,
                 'motivo' => $motivo,
@@ -213,9 +236,9 @@ class Solicitud extends Model
      * El capitán o armador registra el aviso de término (FINEX). No cambia el estado:
      * la faena la cierra el proveedor al marcarla terminada.
      */
-    public function registrarFinex(User $usuario, ?string $canal = null): void
+    public function registrarFinex(Persona $persona, ?string $canal = null): void
     {
-        if (! $usuario->rol?->esSolicitante() || ! $this->estaVinculadoA($usuario)
+        if ($this->rolDe($persona) === null
             || ! in_array($this->estado, [EstadoSolicitud::EnFaena, EstadoSolicitud::Terminada], true)) {
             throw new TransicionNoPermitida('Solo puedes registrar FINEX en una faena iniciada.');
         }

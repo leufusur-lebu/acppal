@@ -2,9 +2,7 @@
 
 namespace Database\Factories;
 
-use App\Enums\Rol;
 use App\Models\Embarcacion;
-use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -15,10 +13,9 @@ class EmbarcacionFactory extends Factory
     public function definition(): array
     {
         return [
+            'matricula' => fake()->unique()->numerify('LEB-####'),
             'nombre' => fake()->randomElement(['Don', 'San', 'Doña', 'Mi']).' '.fake()->firstName(),
             'senal_llamada' => fake()->bothify('CA####'),
-            'matricula' => fake()->unique()->numerify('LEB-####'),
-            'armador_id' => User::factory()->state(['rol' => Rol::Armador]),
         ];
     }
 }

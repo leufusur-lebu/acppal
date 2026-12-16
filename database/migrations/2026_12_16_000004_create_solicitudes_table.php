@@ -13,7 +13,8 @@ return new class extends Migration
             $table->id();
             $table->string('estado')->default('borrador')->index();
             $table->foreignId('embarcacion_id')->constrained('embarcaciones');
-            $table->foreignId('solicitante_id')->constrained('users');
+            $table->foreignId('persona_id')->constrained('personas'); // quien solicita
+            $table->string('calidad_solicitante'); // armador o capitán
             $table->foreignId('proveedor_id')->constrained('proveedores');
 
             $table->string('sitio'); // texto libre: el puerto aún no define sitios
@@ -49,7 +50,9 @@ return new class extends Migration
         Schema::create('solicitud_historial', function (Blueprint $table) {
             $table->id();
             $table->foreignId('solicitud_id')->constrained('solicitudes')->cascadeOnDelete();
-            $table->foreignId('user_id')->constrained('users');
+            // Quien hizo el cambio: un usuario con cuenta o una persona desde el portal
+            $table->foreignId('user_id')->nullable()->constrained('users');
+            $table->foreignId('persona_id')->nullable()->constrained('personas');
             $table->string('estado_anterior')->nullable();
             $table->string('estado_nuevo');
             $table->text('motivo')->nullable();
