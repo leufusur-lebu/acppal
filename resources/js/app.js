@@ -1,1 +1,2 @@
 import './rut';
+import './fecha';

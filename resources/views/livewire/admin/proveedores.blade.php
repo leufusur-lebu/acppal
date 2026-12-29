@@ -222,7 +222,7 @@ new #[Layout('layouts.app')] class extends Component
                     </div>
                     <div>
                         <x-input-label for="sec_vence" value="Vence" />
-                        <x-text-input id="sec_vence" type="date" wire:model="sec_vence" class="mt-1 block w-full" />
+                        <x-text-input id="sec_vence" type="date" wire:model="sec_vence" :value="$sec_vence" class="mt-1 block w-full" />
                         <x-input-error :messages="$errors->get('sec_vence')" class="mt-2" />
                     </div>
                 </div>
