@@ -108,7 +108,7 @@ new #[Layout('layouts.portal')] class extends Component
             <legend class="mb-3 font-medium text-gray-900">Empresa</legend>
             <div>
                 <x-input-label for="rut" value="RUT de la empresa o proveedor" />
-                <x-text-input id="rut" wire:model="rut" placeholder="76.123.456-0" class="mt-1 block w-full" />
+                <x-rut-input id="rut" wire:model="rut" placeholder="76.123.456-0" class="mt-1 block w-full" />
                 <x-input-error :messages="$errors->get('rut')" class="mt-2" />
             </div>
             <div>
@@ -122,7 +122,7 @@ new #[Layout('layouts.portal')] class extends Component
             <legend class="mb-3 font-medium text-gray-900">Representante</legend>
             <div class="sm:col-span-2">
                 <x-input-label for="representante_rut" value="RUT del representante" />
-                <x-text-input id="representante_rut" wire:model="representante_rut" placeholder="12.345.678-5" class="mt-1 block w-full" />
+                <x-rut-input id="representante_rut" wire:model="representante_rut" placeholder="12.345.678-5" class="mt-1 block w-full" />
                 <x-input-error :messages="$errors->get('representante_rut')" class="mt-2" />
             </div>
             <div>

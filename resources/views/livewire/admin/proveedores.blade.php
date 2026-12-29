@@ -208,7 +208,7 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
                 <div>
                     <x-input-label for="rut" value="RUT" />
-                    <x-text-input id="rut" wire:model="rut" placeholder="76.123.456-0" class="mt-1 block w-full" />
+                    <x-rut-input id="rut" wire:model="rut" placeholder="76.123.456-0" class="mt-1 block w-full" />
                     <x-input-error :messages="$errors->get('rut')" class="mt-2" />
                 </div>
                 <div>

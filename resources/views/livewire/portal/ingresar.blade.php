@@ -193,7 +193,7 @@ new #[Layout('layouts.portal')] class extends Component
         <form wire:submit="identificar" class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4">
             <div>
                 <x-input-label for="rut" value="Tu RUT" />
-                <x-text-input id="rut" wire:model="rut" placeholder="12.345.678-9" class="mt-1 block w-full" autofocus />
+                <x-rut-input id="rut" wire:model="rut" placeholder="12.345.678-5" class="mt-1 block w-full" autofocus />
                 <x-input-error :messages="$errors->get('rut')" class="mt-2" />
             </div>
             <div class="flex justify-end">
