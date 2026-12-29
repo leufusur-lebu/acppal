@@ -88,6 +88,12 @@ class Solicitud extends Model
         return $this->belongsTo(Proveedor::class);
     }
 
+    /** Camión que el proveedor enviará; vehiculo_patente conserva la patente si luego se elimina. */
+    public function vehiculo(): BelongsTo
+    {
+        return $this->belongsTo(Vehiculo::class);
+    }
+
     public function autorizadaPor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'autorizada_por_id');
@@ -268,6 +274,35 @@ class Solicitud extends Model
             ->get();
     }
 
+    /**
+     * Camiones del proveedor que se pueden enviar: aprobados y con sus documentos vigentes al terminar la faena.
+     *
+     * @return HasMany<Vehiculo, Proveedor>
+     */
+    public function vehiculosDisponibles(): HasMany
+    {
+        return $this->proveedor->vehiculos()->alDiaAl($this->termino_programado->max(now()));
+    }
+
+    /** El proveedor elige el camión después de la autorización y antes de que comience la faena. */
+    public function puedeElegirVehiculo(User|Persona $actor): bool
+    {
+        return $this->estado === EstadoSolicitud::Autorizada && $this->rolDe($actor) === Rol::Proveedor;
+    }
+
+    /** @throws TransicionNoPermitida */
+    public function asignarVehiculo(int $vehiculoId, User $actor): void
+    {
+        if (! $this->puedeElegirVehiculo($actor)) {
+            throw new TransicionNoPermitida('Solo el proveedor puede elegir el camión, antes de que comience la faena.');
+        }
+
+        $vehiculo = $this->vehiculosDisponibles()->whereKey($vehiculoId)->first()
+            ?? throw new TransicionNoPermitida('Ese camión no está aprobado con sus documentos al día para la fecha de la faena.');
+
+        $this->forceFill(['vehiculo_id' => $vehiculo->id, 'vehiculo_patente' => $vehiculo->patente])->save();
+    }
+
     /** @throws TransicionNoPermitida */
     private function validarReglasPara(EstadoSolicitud $destino): void
     {
@@ -289,8 +324,20 @@ class Solicitud extends Model
             }
         }
 
-        if ($destino === EstadoSolicitud::Autorizada && ! $this->proveedor->secVigenteAl($this->termino_programado)) {
-            throw new TransicionNoPermitida('La autorización SEC del proveedor no está vigente para la fecha de la faena.');
+        if ($destino === EstadoSolicitud::Autorizada && $impedimentos = $this->proveedor->impedimentosAl($this->termino_programado)) {
+            throw new TransicionNoPermitida(implode(' ', $impedimentos));
+        }
+
+        // Al comenzar (o terminar sin COMEX), el camión elegido debe seguir aprobado y al día
+        if ($this->estado === EstadoSolicitud::Autorizada
+            && in_array($destino, [EstadoSolicitud::EnFaena, EstadoSolicitud::Terminada], true)) {
+            if ($this->vehiculo_id === null) {
+                throw new TransicionNoPermitida('El proveedor aún no indica qué camión enviará.');
+            }
+
+            if (! $this->vehiculosDisponibles()->whereKey($this->vehiculo_id)->exists()) {
+                throw new TransicionNoPermitida("El camión {$this->vehiculo_patente} ya no está aprobado con sus documentos al día. El proveedor debe elegir otro.");
+            }
         }
     }
 }

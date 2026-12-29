@@ -22,6 +22,7 @@ test('el camino principal llega a Terminada y deja historial', function () {
 
     $solicitud->cambiarEstado(EstadoSolicitud::Enviada, $armador);
     $solicitud->cambiarEstado(EstadoSolicitud::Autorizada, usuario(Rol::Capitania), datos: ['folio_capitania' => '12.600/45']);
+    $solicitud->asignarVehiculo($solicitud->proveedor->vehiculos()->value('id'), $proveedor);
     $solicitud->cambiarEstado(EstadoSolicitud::EnFaena, $capitan, datos: ['aviso_canal' => 'VHF 16']);
     $solicitud->registrarFinex($capitan);
     $solicitud->cambiarEstado(EstadoSolicitud::Terminada, $proveedor);

@@ -28,6 +28,7 @@ class VehiculoDocumento extends Model
 
     public function estaVigente(): bool
     {
-        return $this->vence->endOfDay()->isFuture();
+        // Sin fecha = declarado sin vencimiento (solo se permite en la inscripción SEC)
+        return $this->vence === null || $this->vence->endOfDay()->isFuture();
     }
 }

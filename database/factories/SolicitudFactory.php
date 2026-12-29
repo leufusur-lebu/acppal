@@ -8,6 +8,7 @@ use App\Models\Embarcacion;
 use App\Models\Persona;
 use App\Models\Proveedor;
 use App\Models\Solicitud;
+use App\Models\Vehiculo;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -41,6 +42,14 @@ class SolicitudFactory extends Factory
     {
         return $this->afterCreating(function (Solicitud $solicitud) {
             $solicitud->persona->vincular($solicitud->embarcacion, $solicitud->calidad_solicitante);
+
+            // Lo necesario para autorizar y comenzar: un camión al día, ya elegido si la faena está autorizada
+            $vehiculo = $solicitud->proveedor->vehiculos()->first()
+                ?? Vehiculo::factory()->for($solicitud->proveedor)->conDocumentos()->aprobado()->create();
+
+            if ($solicitud->estado === EstadoSolicitud::Autorizada && $solicitud->vehiculo_id === null) {
+                $solicitud->forceFill(['vehiculo_id' => $vehiculo->id, 'vehiculo_patente' => $vehiculo->patente])->save();
+            }
         });
     }
 

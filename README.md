@@ -18,7 +18,8 @@ Cubre solo el proceso de autorización: no incluye inventario ni pagos.
 | Cancelada | Solicitante antes de la faena, o Administración si estaba suspendida | Termina |
 
 Reglas que aplica el sistema: posición abarloada máxima 3.ª, declaración de seguridad y responsable de
-vigilancia obligatorios para enviar, autorización SEC del proveedor vigente para autorizar, y aviso a la
+vigilancia obligatorios para enviar, inscripción SEC de la empresa vigente y al menos un camión
+con sus documentos al día para autorizar, camión elegido por el proveedor para comenzar, y aviso a la
 Capitanía de otras faenas autorizadas en el mismo horario (el puerto aún no define sitios).
 Cada cambio de estado queda en el historial con usuario, fecha y motivo.
 
@@ -33,10 +34,12 @@ La lógica está en `app/Enums/EstadoSolicitud.php` (transiciones y roles) y `ap
   (corregir una observada, cancelar, COMEX y FINEX).
 - **Proveedores** entran en `/proveedores` con el RUT de la empresa y contraseña. Se registran solos en
   `/proveedores/registro` (empresa, representante, correo, teléfono y contraseña) y luego ingresan sus vehículos con
-  los documentos que exige la resolución (A.2): autorización SEC, revisión técnica y certificado de extintores.
+  los documentos que exige la resolución (A.2): inscripción SEC del camión, revisión técnica y certificado de extintores.
   Cada vehículo queda pendiente hasta que la Administración lo aprueba o lo rechaza con un motivo, en la pantalla
-  **Proveedores**. Al cambiar un documento vuelve a quedar pendiente. Al aprobarlo, su autorización SEC pasa a la empresa.
-  Una empresa que se registró sola aparece en el formulario de solicitudes desde su primera aprobación.
+  **Proveedores**. Al cambiar un documento vuelve a quedar pendiente. La inscripción
+  SEC de la empresa se envía aparte y también la aprueba la Administración. Un camión con algo vencido no se puede
+  enviar, pero no bloquea a los demás: con la faena autorizada, el proveedor elige la patente entre las que están al día.
+  Una empresa que se registró sola aparece en el formulario de solicitudes desde que se aprueba su inscripción SEC.
   Si la Administración ya había registrado la empresa, le crea el acceso en **Cuentas**.
 - **Capitanía y Administración** ingresan con correo y contraseña (`/login`), creados por la administración.
 

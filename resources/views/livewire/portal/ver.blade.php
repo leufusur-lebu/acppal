@@ -38,6 +38,7 @@ new #[Layout('layouts.portal')] class extends Component
 
     public function cambiarEstado(string $destino): void
     {
+        $this->resetValidation();
         $estado = EstadoSolicitud::from($destino);
 
         try {

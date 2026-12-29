@@ -15,15 +15,21 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             @if ($tipo === \App\Enums\TipoDocumento::Sec)
                 <div>
-                    <x-input-label :for="$id.'-numero'" value="N.° de autorización" />
+                    <x-input-label :for="$id.'-numero'" value="N.° de inscripción" />
                     <x-text-input :id="$id.'-numero'" name="documentos[sec][numero]" :value="$conValores ? old($campo.'.numero') : ''" :required="$obligatorios" class="mt-1 block w-full" />
                     <x-input-error :messages="$errors->getBag($bolsa)->get($campo.'.numero')" class="mt-2" />
                 </div>
             @endif
             <div>
                 <x-input-label :for="$id.'-vence'" value="Vence el" />
-                <x-text-input :id="$id.'-vence'" type="date" name="documentos[{{ $tipo->value }}][vence]" :value="$conValores ? old($campo.'.vence') : ''" :min="now()->format('Y-m-d')" :required="$obligatorios" class="mt-1 block w-full" />
+                <x-text-input :id="$id.'-vence'" type="date" name="documentos[{{ $tipo->value }}][vence]" :value="$conValores ? old($campo.'.vence') : ''" :min="now()->format('Y-m-d')" :required="$obligatorios && ! $tipo->puedeNoVencer()" class="mt-1 block w-full" />
                 <x-input-error :messages="$errors->getBag($bolsa)->get($campo.'.vence')" class="mt-2" />
+                @if ($tipo->puedeNoVencer())
+                    <label class="mt-2 flex items-center gap-2 text-sm text-gray-600">
+                        <input type="checkbox" name="documentos[{{ $tipo->value }}][sin_vencimiento]" value="1" @checked($conValores && old($campo.'.sin_vencimiento')) class="rounded border-gray-300">
+                        No indica fecha de vencimiento
+                    </label>
+                @endif
             </div>
         </div>
     </fieldset>
