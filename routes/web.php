@@ -12,9 +12,14 @@ Route::prefix(config('app.prefijo'))->group(function () {
         Volt::route('solicitar/mis-solicitudes', 'portal.solicitudes')->name('portal.solicitudes');
         Volt::route('solicitar/{solicitud}/corregir', 'portal.formulario')->name('portal.corregir');
         Volt::route('solicitar/{solicitud}', 'portal.ver')->name('portal.ver');
+
+        // Proveedores: sin cuenta, con el RUT de la empresa y la patente de un vehículo aprobado
+        Volt::route('proveedores', 'proveedor.ingresar')->name('proveedor.ingresar');
+        Volt::route('proveedores/faenas', 'proveedor.faenas')->name('proveedor.faenas');
+        Volt::route('proveedores/faenas/{solicitud}', 'proveedor.ver')->name('proveedor.ver');
     });
 
-    // Capitanía, Administración del puerto y proveedores
+    // Capitanía y Administración del puerto (y proveedores con cuenta antigua)
     Route::middleware('auth')->group(function () {
         Route::get('dashboard', fn () => redirect()->route('solicitudes.index'))->name('dashboard');
 

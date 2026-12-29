@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['solicitud_id', 'user_id', 'persona_id', 'estado_anterior', 'estado_nuevo', 'motivo'])]
+#[Fillable(['solicitud_id', 'user_id', 'persona_id', 'patente', 'estado_anterior', 'estado_nuevo', 'motivo'])]
 class SolicitudHistorial extends Model
 {
     protected $table = 'solicitud_historial';
@@ -40,6 +40,8 @@ class SolicitudHistorial extends Model
     /** Nombre de quien hizo el cambio. */
     public function autor(): string
     {
-        return $this->usuario?->name ?? $this->persona?->nombre ?? 'Sistema';
+        return $this->usuario?->name
+            ?? $this->persona?->nombre
+            ?? ($this->patente ? "Proveedor, patente {$this->patente}" : 'Sistema');
     }
 }

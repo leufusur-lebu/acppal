@@ -29,6 +29,12 @@ class Proveedor extends Model
         return $this->hasMany(User::class);
     }
 
+    /** Vehículos de la empresa, aprobados y pendientes (ver Vehiculo). */
+    public function vehiculos(): HasMany
+    {
+        return $this->hasMany(Vehiculo::class)->orderBy('patente');
+    }
+
     public function solicitudes(): HasMany
     {
         return $this->hasMany(Solicitud::class);

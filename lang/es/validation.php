@@ -70,6 +70,7 @@ return [
         'nombre' => 'nombre',
         'calidad' => 'calidad',
         'matricula' => 'matrícula',
+        'patente' => 'patente',
         'nombre_embarcacion' => 'nombre de la embarcación',
         'captcha' => 'verificación',
     ],

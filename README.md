@@ -31,7 +31,14 @@ La lógica está en `app/Enums/EstadoSolicitud.php` (transiciones y roles) y `ap
   Las siguientes veces basta el RUT: el sistema muestra sus matrículas para elegir o permite ingresar otra.
   El control se lleva por matrícula: con su RUT ven y gestionan las solicitudes de sus matrículas
   (corregir una observada, cancelar, COMEX y FINEX).
-- **Capitanía, Administración y proveedores** ingresan con usuario y contraseña (`/login`), creados por la administración.
+- **Proveedores** no necesitan cuenta. En `/proveedores` ingresan el RUT de la empresa, la patente de un vehículo y el
+  captcha. Si la patente es nueva, el proveedor pide enrolarla y queda pendiente: solo sirve para entrar cuando la
+  Administración la aprueba en la pantalla **Proveedores**. Ya dentro, puede agregar más patentes, que también quedan
+  pendientes. La empresa (razón social, RUT y SEC) la registra antes la Administración. Cada patente aprobada pertenece
+  a una sola empresa, y con cualquiera de ellas se ven todas sus faenas. Al marcar una faena como terminada, la patente
+  queda en el historial. Al quitar una patente se corta su acceso.
+  Las cuentas de proveedor creadas antes siguen funcionando en `/login`, pero ya no se crean nuevas.
+- **Capitanía y Administración** ingresan con usuario y contraseña (`/login`), creados por la administración.
 
 ## Desarrollo
 
@@ -41,7 +48,7 @@ Requiere PHP 8.3 o superior (el hosting de Leufusur usa 8.4), Composer y Node.
 composer install
 cp .env.example .env && php artisan key:generate
 touch database/database.sqlite
-php artisan migrate --seed   # cuentas demo: capitania@, administracion@, proveedor@acppal.test (clave "password"); RUT demo 11.111.111-1
+php artisan migrate --seed   # cuentas demo: capitania@, administracion@acppal.test (clave "password"); RUT demo 11.111.111-1; proveedor demo 76.123.456-0 con patente BBCL23
 npm install && npm run build
 composer run dev
 php artisan test
@@ -74,7 +81,7 @@ Al arrancar, `docker/start.sh` aplica las migraciones y cachea la configuración
    (Strip Path desactivado): la app ya espera las rutas con `/ACPPAL`.
 5. Primer deploy y luego, en la terminal del contenedor:
    `php artisan acppal:crear-admin correo@dominio.cl "Nombre"` (muestra una contraseña temporal).
-   Desde la pantalla **Cuentas** se crean las cuentas de Capitanía y proveedores.
+   Desde la pantalla **Cuentas** se crean las cuentas de Capitanía, y desde **Proveedores** se registran las empresas y se aprueban sus patentes.
 
 Alternativa más simple: publicarla en un subdominio (por ejemplo `acppal.leufusur.com`) y dejar `APP_PREFIX` y `ASSET_URL` vacíos.
 

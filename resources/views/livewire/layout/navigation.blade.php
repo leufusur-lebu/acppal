@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Actions\Logout;
+use App\Models\Vehiculo;
 use Livewire\Volt\Component;
 
 new class extends Component
@@ -13,6 +14,12 @@ new class extends Component
         $logout();
 
         $this->redirectRoute('portal.ingresar', navigate: true);
+    }
+
+    /** Patentes por aprobar, para avisar en el menú de la Administración. */
+    public function with(): array
+    {
+        return ['pendientes' => auth()->user()?->can('administrar') ? Vehiculo::query()->pendientes()->count() : 0];
     }
 }; ?>
 
@@ -38,7 +45,7 @@ new class extends Component
                             Cuentas
                         </x-nav-link>
                         <x-nav-link :href="route('admin.proveedores')" :active="request()->routeIs('admin.proveedores')" wire:navigate>
-                            Proveedores
+                            Proveedores{{ $pendientes ? " ({$pendientes})" : '' }}
                         </x-nav-link>
                     @endcan
                 </div>
@@ -97,7 +104,7 @@ new class extends Component
                     Cuentas
                 </x-responsive-nav-link>
                 <x-responsive-nav-link :href="route('admin.proveedores')" :active="request()->routeIs('admin.proveedores')" wire:navigate>
-                    Proveedores
+                    Proveedores{{ $pendientes ? " ({$pendientes})" : '' }}
                 </x-responsive-nav-link>
             @endcan
         </div>

@@ -12,7 +12,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 /**
- * Usuario con cuenta: Capitanía, Administración del puerto o proveedor.
+ * Usuario con cuenta: Capitanía o Administración del puerto (y proveedores con cuenta antigua).
+ * Los proveedores ingresan con RUT y patente (ver Vehiculo).
  * Armadores y capitanes no tienen cuenta (ver Persona).
  */
 #[Fillable(['name', 'email', 'password', 'rol', 'proveedor_id'])]
