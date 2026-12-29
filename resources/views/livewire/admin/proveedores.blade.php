@@ -196,7 +196,7 @@ new #[Layout('layouts.app')] class extends Component
                         </tbody>
                     </table>
                 </div>
-                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la autorización SEC del proveedor vence antes de la fecha de la faena. Al aprobar un vehículo, su autorización SEC se copia a la empresa si vence después de la registrada.</p>
+                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la autorización SEC del proveedor vence antes de la fecha de la faena. Tampoco si algún documento de sus vehículos vence antes; los vehículos rechazados no cuentan. Al aprobar un vehículo, su autorización SEC se copia a la empresa si vence después de la registrada.</p>
             </div>
 
             <form wire:submit="guardar" class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4 self-start">

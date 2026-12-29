@@ -18,7 +18,8 @@ Cubre solo el proceso de autorización: no incluye inventario ni pagos.
 | Cancelada | Solicitante antes de la faena, o Administración si estaba suspendida | Termina |
 
 Reglas que aplica el sistema: posición abarloada máxima 3.ª, declaración de seguridad y responsable de
-vigilancia obligatorios para enviar, autorización SEC del proveedor vigente para autorizar, y aviso a la
+vigilancia obligatorios para enviar, autorización SEC del proveedor y todos los documentos
+de sus vehículos vigentes en la fecha de la faena para autorizar, y aviso a la
 Capitanía de otras faenas autorizadas en el mismo horario (el puerto aún no define sitios).
 Cada cambio de estado queda en el historial con usuario, fecha y motivo.
 

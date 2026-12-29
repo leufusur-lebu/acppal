@@ -195,6 +195,42 @@ test('los vehículos y documentos de una empresa no son accesibles para otra', f
     $this->get(route('vehiculos.index'))->assertForbidden();
 });
 
+test('cualquier documento vencido a la fecha de la faena bloquea la autorización', function (TipoDocumento $tipo) {
+    $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Enviada)->create();
+    Vehiculo::factory()->for($solicitud->proveedor)->conDocumentos()->aprobado()->create();
+    $vehiculo = Vehiculo::factory()->for($solicitud->proveedor)->conDocumentos()->aprobado()->create(['patente' => 'BBCL23']);
+    $documento = $vehiculo->documento($tipo);
+    $documento->update(['vence' => $solicitud->termino_programado->copy()->subDay()->toDateString()]);
+    $this->actingAs(User::factory()->conRol(Rol::Capitania)->create());
+
+    Volt::test('solicitudes.ver', ['solicitud' => $solicitud])
+        ->assertSee("BBCL23, {$tipo->etiqueta()}")
+        ->call('cambiarEstado', 'autorizada')
+        ->assertHasErrors('accion');
+    expect($solicitud->fresh()->estado)->toBe(EstadoSolicitud::Enviada);
+
+    // Pendiente sigue bloqueando; el mismo día de la faena todavía está vigente
+    $vehiculo->dejarPendiente();
+    expect($solicitud->proveedor->documentosVencidosAl($solicitud->termino_programado))->toHaveCount(1);
+    $documento->update(['vence' => $solicitud->termino_programado->toDateString()]);
+
+    Volt::test('solicitudes.ver', ['solicitud' => $solicitud->fresh()])
+        ->call('cambiarEstado', 'autorizada')
+        ->assertHasNoErrors();
+    expect($solicitud->fresh()->estado)->toBe(EstadoSolicitud::Autorizada);
+})->with(TipoDocumento::cases());
+
+test('un vehículo rechazado con documentos vencidos no bloquea y el proveedor ve el aviso de los demás', function () {
+    $vencido = now()->subDay()->toDateString();
+    $vehiculo = Vehiculo::factory()->conDocumentos($vencido)->create();
+    $this->actingAs(User::factory()->proveedorDe($vehiculo->proveedor)->create());
+
+    $this->get(route('vehiculos.index'))->assertSee('mientras tengas documentos vencidos');
+
+    $vehiculo->rechazar(User::factory()->create(), 'Vencido');
+    expect($vehiculo->proveedor->documentosVencidosAl(now()))->toHaveCount(0);
+});
+
 test('eliminar un vehículo borra sus archivos', function () {
     $vehiculo = Vehiculo::factory()->conDocumentos()->create();
     $rutas = $vehiculo->documentos()->pluck('ruta')->all();

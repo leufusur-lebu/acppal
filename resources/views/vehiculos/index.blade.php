@@ -18,6 +18,18 @@
                     </div>
                 @endunless
 
+                @if ($vencidos->isNotEmpty())
+                    <div class="rounded-md bg-red-50 p-4 text-sm text-red-700">
+                        <p class="font-medium">La Capitanía no puede autorizarte faenas mientras tengas documentos vencidos:</p>
+                        <ul class="mt-2 list-disc ps-5">
+                            @foreach ($vencidos as $documento)
+                                <li>{{ $documento->descripcion() }}</li>
+                            @endforeach
+                        </ul>
+                        <p class="mt-2">Actualízalos, o elimina el vehículo si ya no trabajas con él.</p>
+                    </div>
+                @endif
+
                 @forelse ($vehiculos as $vehiculo)
                     @php($bolsa = "vehiculo{$vehiculo->id}")
                     <section class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4">

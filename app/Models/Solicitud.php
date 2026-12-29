@@ -292,5 +292,14 @@ class Solicitud extends Model
         if ($destino === EstadoSolicitud::Autorizada && ! $this->proveedor->secVigenteAl($this->termino_programado)) {
             throw new TransicionNoPermitida('La autorización SEC del proveedor no está vigente para la fecha de la faena.');
         }
+
+        if ($destino === EstadoSolicitud::Autorizada) {
+            $vencidos = $this->proveedor->documentosVencidosAl($this->termino_programado);
+
+            if ($vencidos->isNotEmpty()) {
+                throw new TransicionNoPermitida('El proveedor tiene documentos que no estarán vigentes en la fecha de la faena: '
+                    .$vencidos->map->descripcion()->join('; ').'.');
+            }
+        }
     }
 }

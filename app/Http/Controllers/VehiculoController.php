@@ -31,6 +31,7 @@ class VehiculoController extends Controller
 
         return view('vehiculos.index', [
             'proveedor' => $proveedor,
+            'vencidos' => $proveedor->documentosVencidosAl(now()),
             'vehiculos' => $proveedor->vehiculos()->with('documentos')->get(),
         ]);
     }

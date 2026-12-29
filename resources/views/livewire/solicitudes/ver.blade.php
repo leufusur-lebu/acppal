@@ -52,6 +52,10 @@ new #[Layout('layouts.app')] class extends Component
             'acciones' => $this->solicitud->accionesDisponiblesPara($usuario),
             'editable' => false,
             'puedeFinex' => false,
+            // Se avisa antes de que la Capitanía intente autorizar
+            'documentosVencidos' => $usuario->rol->veTodo() && $this->solicitud->estado === EstadoSolicitud::Enviada
+                ? $this->solicitud->proveedor->documentosVencidosAl($this->solicitud->termino_programado)
+                : collect(),
             'mismoHorario' => $usuario->rol->veTodo() && ! $this->solicitud->estado->esFinal()
                 ? $this->solicitud->faenasEnMismoHorario()
                 : collect(),
@@ -74,6 +78,17 @@ new #[Layout('layouts.app')] class extends Component
             <div class="lg:col-span-2 space-y-6">
                 @if (session('estado'))
                     <div class="rounded-md bg-green-50 p-4 text-sm text-green-700">{{ session('estado') }}</div>
+                @endif
+
+                @if ($documentosVencidos->isNotEmpty())
+                    <div class="rounded-md bg-red-50 p-4 text-sm text-red-700">
+                        <p class="font-medium">No se puede autorizar: el proveedor tiene documentos que no estarán vigentes en la fecha de la faena.</p>
+                        <ul class="mt-2 list-disc ps-5">
+                            @foreach ($documentosVencidos as $documento)
+                                <li>{{ $documento->descripcion() }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
                 @endif
 
                 @if ($mismoHorario->isNotEmpty())
