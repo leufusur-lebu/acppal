@@ -24,14 +24,14 @@
     $clase = 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm ps-2 pe-7';
 @endphp
 
-<div data-campo-fecha class="{{ trim(preg_replace('/(^|\s)block(?=\s|$)/', ' ', (string) $attributes->get('class'))) }} flex gap-2">
+<div data-campo-fecha class="{{ trim(preg_replace('/(^|\s)block(?=\s|$)/', ' ', (string) $attributes->get('class'))) }} flex flex-wrap gap-2">
     <select id="{{ $id }}" data-parte="d" aria-label="Día" @required($requerido) @disabled($disabled) class="{{ $clase }} w-20">
         <option value="">Día</option>
         @foreach (range(1, 31) as $d)
             <option value="{{ $d }}" @selected($partes && $partes['d'] === $d)>{{ $d }}</option>
         @endforeach
     </select>
-    <select data-parte="m" aria-label="Mes" @required($requerido) @disabled($disabled) class="{{ $clase }} min-w-0 flex-1">
+    <select data-parte="m" aria-label="Mes" @required($requerido) @disabled($disabled) class="{{ $clase }} min-w-[8rem] flex-1">
         <option value="">Mes</option>
         @foreach ($meses as $i => $mes)
             <option value="{{ $i + 1 }}" @selected($partes && $partes['m'] === $i + 1)>{{ $mes }}</option>

@@ -215,7 +215,7 @@ new #[Layout('layouts.app')] class extends Component
                     <x-input-label for="telefono" value="Teléfono" />
                     <x-text-input id="telefono" wire:model="telefono" class="mt-1 block w-full" />
                 </div>
-                <div class="grid grid-cols-2 gap-3">
+                <div class="grid grid-cols-1 gap-3">
                     <div>
                         <x-input-label for="sec_numero" value="N.° autorización SEC" />
                         <x-text-input id="sec_numero" wire:model="sec_numero" class="mt-1 block w-full" />
