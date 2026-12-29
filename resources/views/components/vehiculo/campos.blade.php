@@ -12,7 +12,7 @@
                 class="mt-1 block w-full text-sm text-gray-600 file:me-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:text-gray-800">
             <x-input-error :messages="$errors->getBag($bolsa)->get($campo.'.archivo')" class="mt-2" />
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3">
             @if ($tipo === \App\Enums\TipoDocumento::Sec)
                 <div>
                     <x-input-label :for="$id.'-numero'" value="N.° de autorización" />
