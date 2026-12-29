@@ -1,6 +1,8 @@
 <?php
 
 use App\Livewire\Actions\Logout;
+use App\Enums\EstadoVehiculo;
+use App\Models\Vehiculo;
 use Livewire\Volt\Component;
 
 new class extends Component
@@ -13,6 +15,12 @@ new class extends Component
         $logout();
 
         $this->redirectRoute('portal.ingresar', navigate: true);
+    }
+
+    /** Vehículos por aprobar, para avisar en el menú de la Administración. */
+    public function with(): array
+    {
+        return ['pendientes' => auth()->user()?->can('administrar') ? Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->count() : 0];
     }
 }; ?>
 
@@ -33,12 +41,17 @@ new class extends Component
                     <x-nav-link :href="route('solicitudes.index')" :active="request()->routeIs('solicitudes.*')" wire:navigate>
                         Solicitudes
                     </x-nav-link>
+                    @can('proveedor')
+                        <x-nav-link :href="route('vehiculos.index')" :active="request()->routeIs('vehiculos.*')">
+                            Mis vehículos
+                        </x-nav-link>
+                    @endcan
                     @can('administrar')
                         <x-nav-link :href="route('admin.cuentas')" :active="request()->routeIs('admin.cuentas')" wire:navigate>
                             Cuentas
                         </x-nav-link>
                         <x-nav-link :href="route('admin.proveedores')" :active="request()->routeIs('admin.proveedores')" wire:navigate>
-                            Proveedores
+                            Proveedores{{ $pendientes ? " ({$pendientes})" : '' }}
                         </x-nav-link>
                     @endcan
                 </div>
@@ -92,12 +105,17 @@ new class extends Component
             <x-responsive-nav-link :href="route('solicitudes.index')" :active="request()->routeIs('solicitudes.*')" wire:navigate>
                 Solicitudes
             </x-responsive-nav-link>
+            @can('proveedor')
+                <x-responsive-nav-link :href="route('vehiculos.index')" :active="request()->routeIs('vehiculos.*')">
+                    Mis vehículos
+                </x-responsive-nav-link>
+            @endcan
             @can('administrar')
                 <x-responsive-nav-link :href="route('admin.cuentas')" :active="request()->routeIs('admin.cuentas')" wire:navigate>
                     Cuentas
                 </x-responsive-nav-link>
                 <x-responsive-nav-link :href="route('admin.proveedores')" :active="request()->routeIs('admin.proveedores')" wire:navigate>
-                    Proveedores
+                    Proveedores{{ $pendientes ? " ({$pendientes})" : '' }}
                 </x-responsive-nav-link>
             @endcan
         </div>

@@ -33,5 +33,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Solo la Administración del puerto gestiona cuentas y proveedores
         Gate::define('administrar', fn (User $user) => $user->rol === Rol::Administracion);
+
+        // Cuentas de una empresa proveedora: ingresan sus vehículos y documentos
+        Gate::define('proveedor', fn (User $user) => $user->rol === Rol::Proveedor && $user->proveedor_id !== null);
     }
 }

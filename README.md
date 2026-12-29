@@ -31,7 +31,14 @@ La lógica está en `app/Enums/EstadoSolicitud.php` (transiciones y roles) y `ap
   Las siguientes veces basta el RUT: el sistema muestra sus matrículas para elegir o permite ingresar otra.
   El control se lleva por matrícula: con su RUT ven y gestionan las solicitudes de sus matrículas
   (corregir una observada, cancelar, COMEX y FINEX).
-- **Capitanía, Administración y proveedores** ingresan con usuario y contraseña (`/login`), creados por la administración.
+- **Proveedores** entran en `/proveedores` con el RUT de la empresa y contraseña. Se registran solos en
+  `/proveedores/registro` (empresa, representante, correo, teléfono y contraseña) y luego ingresan sus vehículos con
+  los documentos que exige la resolución (A.2): autorización SEC, revisión técnica y certificado de extintores.
+  Cada vehículo queda pendiente hasta que la Administración lo aprueba o lo rechaza con un motivo, en la pantalla
+  **Proveedores**. Al cambiar un documento vuelve a quedar pendiente. Al aprobarlo, su autorización SEC pasa a la empresa.
+  Una empresa que se registró sola aparece en el formulario de solicitudes desde su primera aprobación.
+  Si la Administración ya había registrado la empresa, le crea el acceso en **Cuentas**.
+- **Capitanía y Administración** ingresan con correo y contraseña (`/login`), creados por la administración.
 
 ## Desarrollo
 
@@ -41,7 +48,7 @@ Requiere PHP 8.3 o superior (el hosting de Leufusur usa 8.4), Composer y Node.
 composer install
 cp .env.example .env && php artisan key:generate
 touch database/database.sqlite
-php artisan migrate --seed   # cuentas demo: capitania@, administracion@, proveedor@acppal.test (clave "password"); RUT demo 11.111.111-1
+php artisan migrate --seed   # cuentas demo: capitania@, administracion@, proveedor@acppal.test (clave "password"); RUT demo 11.111.111-1; RUT del proveedor demo 76.123.456-0
 npm install && npm run build
 composer run dev
 php artisan test
@@ -69,7 +76,8 @@ Al arrancar, `docker/start.sh` aplica las migraciones y cachea la configuración
    TURNSTILE_SITE_KEY=         # opcional: sin claves se usa la suma simple
    TURNSTILE_SECRET_KEY=
    ```
-3. **Volumes**: montar un volumen en `/var/www/storage/app/db` para que la base sobreviva a cada deploy.
+3. **Volumes**: montar un volumen en `/var/www/storage/app/db` para que la base y los documentos de los
+   vehículos (`documentos/`, ver `DOCUMENTOS_RUTA`) sobrevivan a cada deploy. Conviene respaldar esa carpeta completa.
 4. **Domains**: host `leufusur.com`, path `/ACPPAL`, puerto del contenedor `80`, **sin** quitar el prefijo
    (Strip Path desactivado): la app ya espera las rutas con `/ACPPAL`.
 5. Primer deploy y luego, en la terminal del contenedor:

@@ -38,6 +38,15 @@ return [
             'report' => false,
         ],
 
+        // Documentos de los vehículos. Junto a la base de datos, para que en producción queden en el
+        // mismo volumen persistente (README, Despliegue) y sobrevivan a cada publicación.
+        'documentos' => [
+            'driver' => 'local',
+            'root' => env('DOCUMENTOS_RUTA', storage_path('app/db/documentos')),
+            'throw' => false,
+            'report' => true,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

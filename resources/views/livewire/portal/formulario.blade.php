@@ -84,7 +84,7 @@ new #[Layout('layouts.portal')] class extends Component
     protected function rules(): array
     {
         return [
-            'proveedor_id' => ['required', 'exists:proveedores,id'],
+            'proveedor_id' => ['required', Rule::in(Proveedor::query()->elegibles()->pluck('id'))],
             'sitio' => ['required', 'string', 'max:255'],
             'posicion_abarloada' => ['required', 'integer', 'between:1,'.Solicitud::POSICION_MAXIMA],
             'cantidad_litros' => ['required', 'integer', 'min:1'],
@@ -161,7 +161,7 @@ new #[Layout('layouts.portal')] class extends Component
     {
         return [
             'embarcacion' => Embarcacion::find($this->embarcacionId),
-            'proveedores' => Proveedor::query()->orderBy('razon_social')->get(),
+            'proveedores' => Proveedor::query()->elegibles()->orderBy('razon_social')->get(),
             'tipos' => Solicitud::TIPOS_COMBUSTIBLE,
             'dias' => $this->opcionesDeDia(),
             'horas' => $this->opcionesDeHora(),

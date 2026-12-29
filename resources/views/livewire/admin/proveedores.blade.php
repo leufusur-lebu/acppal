@@ -1,13 +1,17 @@
 <?php
 
+use App\Enums\EstadoVehiculo;
+use App\Exceptions\VehiculoNoAprobable;
 use App\Models\Proveedor;
+use App\Models\Vehiculo;
 use App\Support\Rut;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 /**
- * Empresas abastecedoras y su autorización SEC (resolución 12.600, A.2 y B.1). Solo para la Administración.
+ * Empresas abastecedoras y su autorización SEC (resolución 12.600, A.2 y B.1),
+ * y revisión de los vehículos que ingresan los proveedores. Solo para la Administración.
  */
 new #[Layout('layouts.app')] class extends Component
 {
@@ -19,6 +23,9 @@ new #[Layout('layouts.app')] class extends Component
     public string $sec_numero = '';
     public string $sec_vence = '';
 
+    /** @var array<int, string> Motivo de rechazo escrito para cada vehículo. */
+    public array $motivos = [];
+
     public function mount(): void
     {
         $this->authorize('administrar');
@@ -26,7 +33,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function nuevo(): void
     {
-        $this->reset();
+        $this->reset('editandoId', 'razon_social', 'rut', 'telefono', 'sec_numero', 'sec_vence');
         $this->resetValidation();
     }
 
@@ -61,9 +68,52 @@ new #[Layout('layouts.app')] class extends Component
         $this->nuevo();
     }
 
+    public function aprobarVehiculo(int $id): void
+    {
+        $this->authorize('administrar');
+        $this->resetValidation();
+        $vehiculo = Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->findOrFail($id);
+
+        try {
+            $vehiculo->aprobar(auth()->user());
+        } catch (VehiculoNoAprobable $e) {
+            $this->addError("vehiculo.{$id}", $e->getMessage());
+
+            return;
+        }
+
+        // Si esa empresa está abierta en el formulario, se recarga para no pisar la SEC recién revisada
+        if ($this->editandoId === $vehiculo->proveedor_id) {
+            $this->editar($vehiculo->proveedor_id);
+        }
+
+        session()->flash('estado', "Vehículo {$vehiculo->patente} aprobado.");
+    }
+
+    public function rechazarVehiculo(int $id): void
+    {
+        $this->authorize('administrar');
+        $this->resetValidation();
+        $vehiculo = Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->findOrFail($id);
+        $motivo = trim($this->motivos[$id] ?? '');
+
+        if ($motivo === '') {
+            $this->addError("vehiculo.{$id}", 'Escribe el motivo del rechazo, para que el proveedor sepa qué corregir.');
+
+            return;
+        }
+
+        $vehiculo->rechazar(auth()->user(), mb_substr($motivo, 0, 1000));
+        unset($this->motivos[$id]);
+        session()->flash('estado', "Vehículo {$vehiculo->patente} rechazado.");
+    }
+
     public function with(): array
     {
-        return ['proveedores' => Proveedor::query()->withCount('usuarios')->orderBy('razon_social')->get()];
+        return [
+            'proveedores' => Proveedor::query()->with(['vehiculos', 'usuarios'])->orderBy('razon_social')->get(),
+            'pendientes' => Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->with(['proveedor', 'documentos'])->oldest('updated_at')->get(),
+        ];
     }
 }; ?>
 
@@ -79,6 +129,26 @@ new #[Layout('layouts.app')] class extends Component
                     <div class="rounded-md bg-green-50 p-4 text-sm text-green-700">{{ session('estado') }}</div>
                 @endif
 
+                @if ($pendientes->isNotEmpty())
+                    <section class="bg-white shadow-sm sm:rounded-lg p-6">
+                        <h3 class="font-medium text-gray-900">Vehículos pendientes de aprobación ({{ $pendientes->count() }})</h3>
+                        <ul class="mt-2 divide-y divide-gray-100">
+                            @foreach ($pendientes as $vehiculo)
+                                <li wire:key="pendiente-{{ $vehiculo->id }}" class="space-y-3 py-4">
+                                    <p><span class="font-mono font-semibold">{{ $vehiculo->patente }}</span> · {{ $vehiculo->proveedor->razon_social }} <span class="text-sm text-gray-500">RUT {{ $vehiculo->proveedor->rut }}</span></p>
+                                    <x-vehiculo.documentos :vehiculo="$vehiculo" />
+                                    <div class="flex flex-wrap gap-2">
+                                        <button type="button" wire:click="aprobarVehiculo({{ $vehiculo->id }})" class="px-3 py-2 rounded-md bg-gray-800 text-sm text-white hover:bg-gray-700">Aprobar</button>
+                                        <x-text-input wire:model="motivos.{{ $vehiculo->id }}" placeholder="Motivo si rechazas" aria-label="Motivo de rechazo de {{ $vehiculo->patente }}" class="flex-1 min-w-40 text-sm" />
+                                        <button type="button" wire:click="rechazarVehiculo({{ $vehiculo->id }})" class="px-3 py-2 rounded-md border border-red-300 text-sm text-red-700 hover:bg-red-50">Rechazar</button>
+                                    </div>
+                                    <x-input-error :messages="$errors->get('vehiculo.'.$vehiculo->id)" />
+                                </li>
+                            @endforeach
+                        </ul>
+                    </section>
+                @endif
+
                 <div class="bg-white shadow-sm sm:rounded-lg overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200 text-sm">
                         <thead class="bg-gray-50 text-left text-gray-600">
@@ -86,15 +156,21 @@ new #[Layout('layouts.app')] class extends Component
                                 <th class="px-4 py-3 font-medium">Razón social</th>
                                 <th class="px-4 py-3 font-medium">RUT</th>
                                 <th class="px-4 py-3 font-medium">Autorización SEC</th>
-                                <th class="px-4 py-3 font-medium">Cuentas</th>
+                                <th class="px-4 py-3 font-medium">Vehículos</th>
                                 <th class="px-4 py-3"></th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
                             @forelse ($proveedores as $proveedor)
                                 <tr wire:key="proveedor-{{ $proveedor->id }}">
-                                    <td class="px-4 py-3">{{ $proveedor->razon_social }}</td>
-                                    <td class="px-4 py-3">{{ $proveedor->rut }}</td>
+                                    <td class="px-4 py-3">
+                                        {{ $proveedor->razon_social }}
+                                        @if ($proveedor->representante_rut)
+                                            <p class="text-xs text-gray-500">{{ $proveedor->representante_nombres }} {{ $proveedor->representante_apellidos }}, RUT {{ $proveedor->representante_rut }}</p>
+                                        @endif
+                                        <p class="text-xs text-gray-500">{{ collect([$proveedor->telefono, ...$proveedor->usuarios->pluck('email')])->filter()->join(' · ') ?: 'Sin cuenta' }}</p>
+                                    </td>
+                                    <td class="px-4 py-3 whitespace-nowrap">{{ $proveedor->rut }}</td>
                                     <td class="px-4 py-3">
                                         {{ $proveedor->sec_numero ?? 'Sin número' }}
                                         @if ($proveedor->sec_vence)
@@ -105,7 +181,13 @@ new #[Layout('layouts.app')] class extends Component
                                             <span class="text-red-600">· sin vencimiento registrado</span>
                                         @endif
                                     </td>
-                                    <td class="px-4 py-3">{{ $proveedor->usuarios_count }}</td>
+                                    <td class="px-4 py-3">
+                                        @forelse ($proveedor->vehiculos as $vehiculo)
+                                            <p class="whitespace-nowrap"><span class="font-mono">{{ $vehiculo->patente }}</span> <span class="text-xs text-gray-500">{{ $vehiculo->estado->etiqueta() }}</span></p>
+                                        @empty
+                                            <span class="text-gray-500">Ninguno</span>
+                                        @endforelse
+                                    </td>
                                     <td class="px-4 py-3 text-right"><button type="button" wire:click="editar({{ $proveedor->id }})" class="text-indigo-600 hover:underline">Editar</button></td>
                                 </tr>
                             @empty
@@ -114,7 +196,7 @@ new #[Layout('layouts.app')] class extends Component
                         </tbody>
                     </table>
                 </div>
-                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la autorización SEC del proveedor vence antes de la fecha de la faena.</p>
+                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la autorización SEC del proveedor vence antes de la fecha de la faena. Al aprobar un vehículo, su autorización SEC se copia a la empresa si vence después de la registrada.</p>
             </div>
 
             <form wire:submit="guardar" class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4 self-start">
@@ -126,7 +208,7 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
                 <div>
                     <x-input-label for="rut" value="RUT" />
-                    <x-text-input id="rut" wire:model="rut" placeholder="76.123.456-0" class="mt-1 block w-full" />
+                    <x-rut-input id="rut" wire:model="rut" placeholder="76.123.456-0" class="mt-1 block w-full" />
                     <x-input-error :messages="$errors->get('rut')" class="mt-2" />
                 </div>
                 <div>

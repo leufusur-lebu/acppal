@@ -7,7 +7,8 @@ namespace App\Enums;
  *
  * Armador y capitán no tienen cuenta: se identifican con su RUT en el portal público
  * y su rol es la calidad con que están vinculados a la embarcación.
- * Capitanía, Administración y proveedor ingresan con usuario y contraseña.
+ * Capitanía y Administración ingresan con correo y contraseña; el proveedor, con el RUT de la
+ * empresa y contraseña, y puede registrarse por su cuenta.
  */
 enum Rol: string
 {
