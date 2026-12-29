@@ -2,6 +2,7 @@
 
 use App\Enums\EstadoVehiculo;
 use App\Exceptions\VehiculoNoAprobable;
+use App\Models\InscripcionSec;
 use App\Models\Proveedor;
 use App\Models\Vehiculo;
 use App\Support\Rut;
@@ -10,8 +11,8 @@ use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 /**
- * Empresas abastecedoras y su autorización SEC (resolución 12.600, A.2 y B.1),
- * y revisión de los vehículos que ingresan los proveedores. Solo para la Administración.
+ * Empresas abastecedoras y su inscripción SEC (resolución 12.600, A.2 y B.1),
+ * y revisión de las inscripciones y los vehículos que ingresan los proveedores. Solo para la Administración.
  */
 new #[Layout('layouts.app')] class extends Component
 {
@@ -23,6 +24,11 @@ new #[Layout('layouts.app')] class extends Component
     public string $sec_numero = '';
     public string $sec_vence = '';
 
+    public bool $sec_sin_vencimiento = false;
+
+    /** @var array<int, string> Motivo de rechazo escrito para cada inscripción SEC. */
+    public array $motivosSec = [];
+
     /** @var array<int, string> Motivo de rechazo escrito para cada vehículo. */
     public array $motivos = [];
 
@@ -33,7 +39,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function nuevo(): void
     {
-        $this->reset('editandoId', 'razon_social', 'rut', 'telefono', 'sec_numero', 'sec_vence');
+        $this->reset('editandoId', 'razon_social', 'rut', 'telefono', 'sec_numero', 'sec_vence', 'sec_sin_vencimiento');
         $this->resetValidation();
     }
 
@@ -46,6 +52,7 @@ new #[Layout('layouts.app')] class extends Component
         $this->telefono = (string) $proveedor->telefono;
         $this->sec_numero = (string) $proveedor->sec_numero;
         $this->sec_vence = (string) $proveedor->sec_vence?->format('Y-m-d');
+        $this->sec_sin_vencimiento = $proveedor->sec_sin_vencimiento;
         $this->resetValidation();
     }
 
@@ -60,12 +67,53 @@ new #[Layout('layouts.app')] class extends Component
             'telefono' => ['nullable', 'string', 'max:30'],
             'sec_numero' => ['nullable', 'string', 'max:50'],
             'sec_vence' => ['nullable', 'date_format:Y-m-d'],
+            'sec_sin_vencimiento' => ['boolean'],
         ]);
-        $datos['sec_vence'] = $datos['sec_vence'] ?: null;
+        $datos['sec_vence'] = $datos['sec_sin_vencimiento'] ? null : ($datos['sec_vence'] ?: null);
 
         $proveedor = Proveedor::updateOrCreate(['id' => $this->editandoId], $datos);
         session()->flash('estado', "Proveedor {$proveedor->razon_social} guardado.");
         $this->nuevo();
+    }
+
+    public function aprobarInscripcion(int $id): void
+    {
+        $this->authorize('administrar');
+        $this->resetValidation();
+        $inscripcion = InscripcionSec::query()->enEstado(EstadoVehiculo::Pendiente)->findOrFail($id);
+
+        if ($inscripcion->vence?->endOfDay()->isPast()) {
+            $this->addError("inscripcion.{$id}", 'La inscripción está vencida.');
+
+            return;
+        }
+
+        $inscripcion->aprobar(auth()->user());
+
+        // Si esa empresa está abierta en el formulario, se recarga para no pisar la SEC recién aprobada
+        if ($this->editandoId === $inscripcion->proveedor_id) {
+            $this->editar($inscripcion->proveedor_id);
+        }
+
+        session()->flash('estado', "Inscripción SEC de {$inscripcion->proveedor->razon_social} aprobada.");
+    }
+
+    public function rechazarInscripcion(int $id): void
+    {
+        $this->authorize('administrar');
+        $this->resetValidation();
+        $inscripcion = InscripcionSec::query()->enEstado(EstadoVehiculo::Pendiente)->findOrFail($id);
+        $motivo = trim($this->motivosSec[$id] ?? '');
+
+        if ($motivo === '') {
+            $this->addError("inscripcion.{$id}", 'Escribe el motivo del rechazo, para que el proveedor sepa qué corregir.');
+
+            return;
+        }
+
+        $inscripcion->rechazar(auth()->user(), mb_substr($motivo, 0, 1000));
+        unset($this->motivosSec[$id]);
+        session()->flash('estado', "Inscripción SEC de {$inscripcion->proveedor->razon_social} rechazada.");
     }
 
     public function aprobarVehiculo(int $id): void
@@ -80,11 +128,6 @@ new #[Layout('layouts.app')] class extends Component
             $this->addError("vehiculo.{$id}", $e->getMessage());
 
             return;
-        }
-
-        // Si esa empresa está abierta en el formulario, se recarga para no pisar la SEC recién revisada
-        if ($this->editandoId === $vehiculo->proveedor_id) {
-            $this->editar($vehiculo->proveedor_id);
         }
 
         session()->flash('estado', "Vehículo {$vehiculo->patente} aprobado.");
@@ -112,6 +155,7 @@ new #[Layout('layouts.app')] class extends Component
     {
         return [
             'proveedores' => Proveedor::query()->with(['vehiculos', 'usuarios'])->orderBy('razon_social')->get(),
+            'inscripciones' => InscripcionSec::query()->enEstado(EstadoVehiculo::Pendiente)->with('proveedor')->oldest('id')->get(),
             'pendientes' => Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->with(['proveedor', 'documentos'])->oldest('updated_at')->get(),
         ];
     }
@@ -127,6 +171,27 @@ new #[Layout('layouts.app')] class extends Component
             <div class="lg:col-span-2 space-y-4">
                 @if (session('estado'))
                     <div class="rounded-md bg-green-50 p-4 text-sm text-green-700">{{ session('estado') }}</div>
+                @endif
+
+                @if ($inscripciones->isNotEmpty())
+                    <section class="bg-white shadow-sm sm:rounded-lg p-6">
+                        <h3 class="font-medium text-gray-900">Inscripciones SEC de empresas pendientes ({{ $inscripciones->count() }})</h3>
+                        <ul class="mt-2 divide-y divide-gray-100">
+                            @foreach ($inscripciones as $inscripcion)
+                                <li wire:key="inscripcion-{{ $inscripcion->id }}" class="space-y-3 py-4">
+                                    <p>{{ $inscripcion->proveedor->razon_social }} <span class="text-sm text-gray-500">RUT {{ $inscripcion->proveedor->rut }}</span></p>
+                                    <p class="text-sm"><a href="{{ route('inscripciones.archivo', $inscripcion, false) }}" target="_blank" rel="noopener" class="text-indigo-600 hover:underline">Inscripción SEC N.° {{ $inscripcion->numero }}</a>
+                                        <span class="text-gray-500">· {{ $inscripcion->vence ? 'vence '.$inscripcion->vence->format('d-m-Y') : 'sin fecha de vencimiento' }}</span></p>
+                                    <div class="flex flex-wrap gap-2">
+                                        <button type="button" wire:click="aprobarInscripcion({{ $inscripcion->id }})" class="px-3 py-2 rounded-md bg-gray-800 text-sm text-white hover:bg-gray-700">Aprobar</button>
+                                        <x-text-input wire:model="motivosSec.{{ $inscripcion->id }}" placeholder="Motivo si rechazas" aria-label="Motivo de rechazo de la inscripción de {{ $inscripcion->proveedor->razon_social }}" class="flex-1 min-w-40 text-sm" />
+                                        <button type="button" wire:click="rechazarInscripcion({{ $inscripcion->id }})" class="px-3 py-2 rounded-md border border-red-300 text-sm text-red-700 hover:bg-red-50">Rechazar</button>
+                                    </div>
+                                    <x-input-error :messages="$errors->get('inscripcion.'.$inscripcion->id)" />
+                                </li>
+                            @endforeach
+                        </ul>
+                    </section>
                 @endif
 
                 @if ($pendientes->isNotEmpty())
@@ -155,7 +220,7 @@ new #[Layout('layouts.app')] class extends Component
                             <tr>
                                 <th class="px-4 py-3 font-medium">Razón social</th>
                                 <th class="px-4 py-3 font-medium">RUT</th>
-                                <th class="px-4 py-3 font-medium">Autorización SEC</th>
+                                <th class="px-4 py-3 font-medium">SEC de la empresa</th>
                                 <th class="px-4 py-3 font-medium">Vehículos</th>
                                 <th class="px-4 py-3"></th>
                             </tr>
@@ -173,7 +238,9 @@ new #[Layout('layouts.app')] class extends Component
                                     <td class="px-4 py-3 whitespace-nowrap">{{ $proveedor->rut }}</td>
                                     <td class="px-4 py-3">
                                         {{ $proveedor->sec_numero ?? 'Sin número' }}
-                                        @if ($proveedor->sec_vence)
+                                        @if ($proveedor->sec_sin_vencimiento)
+                                            <span class="text-gray-500">· sin vencimiento</span>
+                                        @elseif ($proveedor->sec_vence)
                                             <span @class(['text-red-600 font-medium' => ! $proveedor->secVigenteAl(now()), 'text-gray-500' => $proveedor->secVigenteAl(now())])>
                                                 · vence {{ $proveedor->sec_vence->format('d-m-Y') }}
                                             </span>
@@ -196,7 +263,7 @@ new #[Layout('layouts.app')] class extends Component
                         </tbody>
                     </table>
                 </div>
-                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la autorización SEC del proveedor vence antes de la fecha de la faena. Tampoco si algún documento de sus vehículos vence antes; los vehículos rechazados no cuentan. Al aprobar un vehículo, su autorización SEC se copia a la empresa si vence después de la registrada.</p>
+                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la inscripción SEC de la empresa no está vigente para esa fecha, o si la empresa no tiene ningún camión aprobado con sus documentos al día. Un camión con algo vencido no bloquea a los demás.</p>
             </div>
 
             <form wire:submit="guardar" class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4 self-start">
@@ -217,7 +284,7 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <x-input-label for="sec_numero" value="N.° autorización SEC" />
+                        <x-input-label for="sec_numero" value="N.° inscripción SEC" />
                         <x-text-input id="sec_numero" wire:model="sec_numero" class="mt-1 block w-full" />
                     </div>
                     <div>
@@ -226,6 +293,10 @@ new #[Layout('layouts.app')] class extends Component
                         <x-input-error :messages="$errors->get('sec_vence')" class="mt-2" />
                     </div>
                 </div>
+                <label class="flex items-center gap-2 text-sm text-gray-600">
+                    <input type="checkbox" wire:model="sec_sin_vencimiento" class="rounded border-gray-300">
+                    La inscripción no indica vencimiento
+                </label>
                 <div class="flex justify-end gap-3">
                     @if ($editandoId)
                         <x-secondary-button type="button" wire:click="nuevo">Cancelar</x-secondary-button>

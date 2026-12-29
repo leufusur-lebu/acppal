@@ -78,7 +78,7 @@ new #[Layout('layouts.app')] class extends Component
                                 <td class="px-4 py-3">{{ $solicitud->inicio_programado->format('d-m-Y H:i') }} a {{ $solicitud->termino_programado->format('H:i') }}</td>
                                 <td class="px-4 py-3">{{ $solicitud->sitio }} ({{ $solicitud->posicion_abarloada }}.ª)</td>
                                 <td class="px-4 py-3">{{ number_format($solicitud->cantidad_litros, 0, ',', '.') }}</td>
-                                <td class="px-4 py-3">{{ $solicitud->proveedor->razon_social }}</td>
+                                <td class="px-4 py-3">{{ $solicitud->proveedor->razon_social }}@if ($solicitud->vehiculo_patente) <span class="font-mono text-xs text-gray-500">{{ $solicitud->vehiculo_patente }}</span>@endif</td>
                                 <td class="px-4 py-3"><x-estado-badge :estado="$solicitud->estado" :rol="$usuario->rol" /></td>
                             </tr>
                         @empty

@@ -2,17 +2,15 @@
 
 namespace App\Models;
 
-use App\Enums\EstadoVehiculo;
 use Database\Factories\ProveedorFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
-#[Fillable(['razon_social', 'rut', 'telefono', 'representante_rut', 'representante_nombres', 'representante_apellidos', 'sec_numero', 'sec_vence'])]
+#[Fillable(['razon_social', 'rut', 'telefono', 'representante_rut', 'representante_nombres', 'representante_apellidos', 'sec_numero', 'sec_vence', 'sec_sin_vencimiento'])]
 class Proveedor extends Model
 {
     /** @use HasFactory<ProveedorFactory> */
@@ -24,6 +22,7 @@ class Proveedor extends Model
     {
         return [
             'sec_vence' => 'date',
+            'sec_sin_vencimiento' => 'boolean',
             'autorregistrado' => 'boolean',
         ];
     }
@@ -40,29 +39,32 @@ class Proveedor extends Model
 
     /**
      * Empresas que se pueden elegir en una solicitud. Las que se registran solas aparecen
-     * cuando la Administración ya les revisó una autorización SEC.
+     * cuando la Administración ya les aprobó la inscripción SEC.
      *
      * @param  Builder<Proveedor>  $query
      */
     public function scopeElegibles(Builder $query): void
     {
-        $query->where(fn ($q) => $q->where('autorregistrado', false)->orWhereNotNull('sec_vence'));
+        $query->where(fn ($q) => $q->where('autorregistrado', false)->orWhereNotNull('sec_vence')->orWhere('sec_sin_vencimiento', true));
+    }
+
+    public function inscripcionesSec(): HasMany
+    {
+        return $this->hasMany(InscripcionSec::class)->latest('id');
     }
 
     /**
-     * Documentos de sus vehículos que no estarán vigentes en la fecha indicada (resolución 12.600, A.2).
-     * No cuentan los vehículos rechazados: los pendientes sí, para que cambiar un documento no oculte otro vencido.
+     * Lo que impide autorizar faenas a la empresa en esa fecha. Un camión con documentos vencidos no la
+     * bloquea si tiene otro al día: el proveedor elige cuál envía (ver Solicitud::asignarVehiculo).
      *
-     * @return Collection<int, VehiculoDocumento>
+     * @return list<string>
      */
-    public function documentosVencidosAl(Carbon $fecha): Collection
+    public function impedimentosAl(Carbon $fecha): array
     {
-        return VehiculoDocumento::query()
-            ->whereHas('vehiculo', fn ($q) => $q->where('proveedor_id', $this->id)->where('estado', '!=', EstadoVehiculo::Rechazado))
-            ->whereDate('vence', '<', $fecha->toDateString())
-            ->with('vehiculo')
-            ->orderBy('vence')
-            ->get();
+        return array_values(array_filter([
+            $this->secVigenteAl($fecha) ? null : 'La inscripción SEC de la empresa no está vigente para la fecha de la faena.',
+            $this->vehiculos()->alDiaAl($fecha)->exists() ? null : 'La empresa no tiene ningún camión aprobado con sus documentos vigentes para la fecha de la faena.',
+        ]));
     }
 
     public function solicitudes(): HasMany
@@ -73,6 +75,7 @@ class Proveedor extends Model
     /** Autorización SEC vigente en la fecha indicada (resolución 12.600, A.2). */
     public function secVigenteAl(Carbon $fecha): bool
     {
-        return $this->sec_vence !== null && $this->sec_vence->endOfDay()->gte($fecha);
+        return $this->sec_sin_vencimiento
+            || $this->sec_vence !== null && $this->sec_vence->endOfDay()->gte($fecha);
     }
 }

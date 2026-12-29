@@ -4,6 +4,8 @@ use App\Enums\EstadoSolicitud;
 use App\Enums\EstadoVehiculo;
 use App\Enums\Rol;
 use App\Enums\TipoDocumento;
+use App\Exceptions\TransicionNoPermitida;
+use App\Models\InscripcionSec;
 use App\Models\Proveedor;
 use App\Models\Solicitud;
 use App\Models\User;
@@ -12,8 +14,6 @@ use App\Models\VehiculoDocumento;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Volt\Volt;
-
-beforeEach(fn () => Storage::fake(VehiculoDocumento::DISCO));
 
 function registroProveedor(array $cambios = [])
 {
@@ -121,11 +121,9 @@ test('exige patente válida y todos los documentos, vigentes y en un formato per
     expect(Vehiculo::count())->toBe(0);
 });
 
-test('la Administración aprueba el vehículo y la SEC pasa a la empresa', function () {
+test('la Administración aprueba el vehículo sin cambiar la SEC de la empresa', function () {
     $proveedor = Proveedor::factory()->create(['sec_numero' => null, 'sec_vence' => null]);
-    $proveedor->forceFill(['autorregistrado' => true])->save();
     $vehiculo = Vehiculo::factory()->for($proveedor)->conDocumentos()->create();
-    expect(Proveedor::query()->elegibles()->count())->toBe(0);
     $admin = User::factory()->conRol(Rol::Administracion)->create();
     $this->actingAs($admin);
 
@@ -133,9 +131,55 @@ test('la Administración aprueba el vehículo y la SEC pasa a la empresa', funct
     Volt::test('admin.proveedores')->call('aprobarVehiculo', $vehiculo->id)->assertHasNoErrors();
 
     expect($vehiculo->fresh())->estado->toBe(EstadoVehiculo::Aprobado)->revisado_por_id->toBe($admin->id)
-        ->and($proveedor->fresh())->sec_numero->toBe('SEC-00001')
+        ->and($proveedor->fresh()->sec_vence)->toBeNull();
+});
+
+test('el proveedor envía la inscripción SEC de la empresa y la Administración la aprueba', function (array $vigencia, bool $sinVencimiento) {
+    $proveedor = Proveedor::factory()->create(['sec_numero' => null, 'sec_vence' => null]);
+    $proveedor->forceFill(['autorregistrado' => true])->save();
+    $usuario = User::factory()->proveedorDe($proveedor)->create();
+    $this->actingAs($usuario);
+    $archivo = fn () => UploadedFile::fake()->create('sec.pdf', 100, 'application/pdf');
+
+    $this->post(route('vehiculos.inscripcion'), ['archivo' => $archivo(), 'numero' => 'E-1'])->assertSessionHasErrorsIn('inscripcion', 'vence');
+    $this->post(route('vehiculos.inscripcion'), ['archivo' => $archivo(), 'numero' => 'E-1', ...$vigencia])->assertSessionHasNoErrors();
+    $this->get(route('vehiculos.index'))->assertSee('pendiente de aprobación');
+    expect($proveedor->fresh()->secVigenteAl(now()))->toBeFalse()->and(Proveedor::query()->elegibles()->count())->toBe(0);
+
+    $inscripcion = InscripcionSec::sole();
+    $this->actingAs(User::factory()->conRol(Rol::Administracion)->create());
+    $this->get(route('inscripciones.archivo', $inscripcion))->assertOk();
+    Volt::test('admin.proveedores')->assertSee('E-1')->call('aprobarInscripcion', $inscripcion->id)->assertHasNoErrors();
+
+    expect($proveedor->fresh())->sec_numero->toBe('E-1')->sec_sin_vencimiento->toBe($sinVencimiento)
         ->and($proveedor->fresh()->secVigenteAl(now()->addMonth()))->toBeTrue()
         ->and(Proveedor::query()->elegibles()->count())->toBe(1);
+
+    $this->actingAs(User::factory()->proveedorDe(Proveedor::factory()->create())->create());
+    $this->get(route('inscripciones.archivo', $inscripcion))->assertForbidden();
+})->with([
+    'con vencimiento' => [fn () => ['vence' => now()->addYear()->format('Y-m-d')], false],
+    'sin vencimiento' => [['sin_vencimiento' => '1'], true],
+]);
+
+test('una inscripción rechazada muestra el motivo y la reemplaza el siguiente envío', function () {
+    $usuario = User::factory()->proveedorDe(Proveedor::factory()->create())->create();
+    $enviar = fn () => $this->actingAs($usuario)->post(route('vehiculos.inscripcion'), [
+        'archivo' => UploadedFile::fake()->create('sec.pdf', 100, 'application/pdf'), 'numero' => 'E-1', 'sin_vencimiento' => '1',
+    ]);
+    $enviar();
+    $inscripcion = InscripcionSec::sole();
+
+    $this->actingAs(User::factory()->conRol(Rol::Administracion)->create());
+    Volt::test('admin.proveedores')
+        ->call('rechazarInscripcion', $inscripcion->id)->assertHasErrors("inscripcion.{$inscripcion->id}")
+        ->set("motivosSec.{$inscripcion->id}", 'No se lee')
+        ->call('rechazarInscripcion', $inscripcion->id)->assertHasNoErrors();
+    $this->actingAs($usuario)->get(route('vehiculos.index'))->assertSee('No se lee');
+
+    $enviar();
+    expect(InscripcionSec::sole()->estado)->toBe(EstadoVehiculo::Pendiente);
+    Storage::disk('documentos')->assertMissing($inscripcion->ruta);
 });
 
 test('no se aprueba con documentos vencidos, incompletos o patente de otra empresa', function () {
@@ -195,40 +239,78 @@ test('los vehículos y documentos de una empresa no son accesibles para otra', f
     $this->get(route('vehiculos.index'))->assertForbidden();
 });
 
-test('cualquier documento vencido a la fecha de la faena bloquea la autorización', function (TipoDocumento $tipo) {
+test('un camión con un documento vencido no bloquea a la empresa si tiene otro al día', function (TipoDocumento $tipo) {
     $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Enviada)->create();
-    Vehiculo::factory()->for($solicitud->proveedor)->conDocumentos()->aprobado()->create();
-    $vehiculo = Vehiculo::factory()->for($solicitud->proveedor)->conDocumentos()->aprobado()->create(['patente' => 'BBCL23']);
-    $documento = $vehiculo->documento($tipo);
+    $alDia = $solicitud->proveedor->vehiculos()->sole();
+    $vencido = Vehiculo::factory()->for($solicitud->proveedor)->conDocumentos()->aprobado()->create();
+    $vencido->documento($tipo)->update(['vence' => $solicitud->termino_programado->copy()->subDay()->toDateString()]);
+    $proveedor = User::factory()->proveedorDe($solicitud->proveedor)->create();
+
+    $solicitud->cambiarEstado(EstadoSolicitud::Autorizada, User::factory()->conRol(Rol::Capitania)->create());
+    $this->actingAs($proveedor);
+
+    Volt::test('solicitudes.ver', ['solicitud' => $solicitud])
+        ->assertSee($alDia->patente)
+        ->assertDontSee($vencido->patente)
+        ->set('vehiculo_id', (string) $vencido->id)->call('elegirVehiculo')->assertHasErrors('vehiculo_id')
+        ->set('vehiculo_id', (string) $alDia->id)->call('elegirVehiculo')->assertHasNoErrors();
+    expect($solicitud->fresh())->vehiculo_id->toBe($alDia->id)->vehiculo_patente->toBe($alDia->patente);
+})->with(TipoDocumento::cases());
+
+test('sin ningún camión al día la Capitanía no puede autorizar', function () {
+    $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Enviada)->create();
+    $documento = $solicitud->proveedor->vehiculos()->sole()->documento(TipoDocumento::RevisionTecnica);
     $documento->update(['vence' => $solicitud->termino_programado->copy()->subDay()->toDateString()]);
     $this->actingAs(User::factory()->conRol(Rol::Capitania)->create());
 
     Volt::test('solicitudes.ver', ['solicitud' => $solicitud])
-        ->assertSee("BBCL23, {$tipo->etiqueta()}")
-        ->call('cambiarEstado', 'autorizada')
-        ->assertHasErrors('accion');
+        ->assertSee('ningún camión aprobado')
+        ->call('cambiarEstado', 'autorizada')->assertHasErrors('accion');
     expect($solicitud->fresh()->estado)->toBe(EstadoSolicitud::Enviada);
 
-    // Pendiente sigue bloqueando; el mismo día de la faena todavía está vigente
-    $vehiculo->dejarPendiente();
-    expect($solicitud->proveedor->documentosVencidosAl($solicitud->termino_programado))->toHaveCount(1);
+    // El mismo día en que vence todavía sirve
     $documento->update(['vence' => $solicitud->termino_programado->toDateString()]);
-
-    Volt::test('solicitudes.ver', ['solicitud' => $solicitud->fresh()])
-        ->call('cambiarEstado', 'autorizada')
-        ->assertHasNoErrors();
+    Volt::test('solicitudes.ver', ['solicitud' => $solicitud->fresh()])->call('cambiarEstado', 'autorizada')->assertHasNoErrors();
     expect($solicitud->fresh()->estado)->toBe(EstadoSolicitud::Autorizada);
-})->with(TipoDocumento::cases());
+});
 
-test('un vehículo rechazado con documentos vencidos no bloquea y el proveedor ve el aviso de los demás', function () {
-    $vencido = now()->subDay()->toDateString();
-    $vehiculo = Vehiculo::factory()->conDocumentos($vencido)->create();
-    $this->actingAs(User::factory()->proveedorDe($vehiculo->proveedor)->create());
+test('la faena no comienza sin un camión elegido y al día', function () {
+    $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Autorizada)->create();
+    $vehiculo = $solicitud->vehiculo;
+    $solicitud->forceFill(['vehiculo_id' => null, 'vehiculo_patente' => null])->save();
+    $comenzar = fn () => $solicitud->fresh()->cambiarEstado(EstadoSolicitud::EnFaena, $solicitud->persona);
 
-    $this->get(route('vehiculos.index'))->assertSee('mientras tengas documentos vencidos');
+    expect($comenzar)->toThrow(TransicionNoPermitida::class, 'aún no indica');
 
-    $vehiculo->rechazar(User::factory()->create(), 'Vencido');
-    expect($vehiculo->proveedor->documentosVencidosAl(now()))->toHaveCount(0);
+    $solicitud->asignarVehiculo($vehiculo->id, User::factory()->proveedorDe($solicitud->proveedor)->create());
+    $vehiculo->dejarPendiente();
+    expect($comenzar)->toThrow(TransicionNoPermitida::class, 'ya no está aprobado');
+
+    $vehiculo->aprobar(User::factory()->create());
+    $comenzar();
+    expect($solicitud->fresh()->estado)->toBe(EstadoSolicitud::EnFaena);
+});
+
+test('solo el proveedor asignado elige el camión, y solo entre los suyos', function () {
+    $solicitud = Solicitud::factory()->enEstado(EstadoSolicitud::Autorizada)->create();
+    $otro = Vehiculo::factory()->conDocumentos()->aprobado()->create();
+
+    expect(fn () => $solicitud->asignarVehiculo($otro->id, User::factory()->proveedorDe($otro->proveedor)->create()))->toThrow(TransicionNoPermitida::class)
+        ->and(fn () => $solicitud->asignarVehiculo($otro->id, User::factory()->proveedorDe($solicitud->proveedor)->create()))->toThrow(TransicionNoPermitida::class)
+        ->and(fn () => $solicitud->asignarVehiculo($solicitud->vehiculo_id, User::factory()->conRol(Rol::Capitania)->create()))->toThrow(TransicionNoPermitida::class);
+});
+
+test('al eliminar un camión, la faena pendiente queda sin camión y la terminada conserva la patente', function () {
+    $pendiente = Solicitud::factory()->enEstado(EstadoSolicitud::Autorizada)->create();
+    $vehiculo = $pendiente->vehiculo;
+    $terminada = Solicitud::factory()->enEstado(EstadoSolicitud::Terminada)->for($pendiente->proveedor)->create();
+    $terminada->forceFill(['vehiculo_id' => $vehiculo->id, 'vehiculo_patente' => $vehiculo->patente])->save();
+    $this->actingAs(User::factory()->proveedorDe($pendiente->proveedor)->create());
+
+    $this->delete(route('vehiculos.destroy', $vehiculo))->assertRedirect();
+
+    expect($pendiente->fresh()->vehiculo_patente)->toBeNull()
+        ->and($terminada->fresh())->vehiculo_id->toBeNull()->vehiculo_patente->toBe($vehiculo->patente);
 });
 
 test('eliminar un vehículo borra sus archivos', function () {

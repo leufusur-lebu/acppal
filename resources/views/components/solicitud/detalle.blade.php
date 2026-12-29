@@ -10,7 +10,10 @@
             <div><dt class="text-gray-500">Sitio</dt><dd>{{ $solicitud->sitio }} ({{ $solicitud->posicion_abarloada }}.ª abarloada)</dd></div>
             <div><dt class="text-gray-500">Fecha y horario</dt><dd>{{ $solicitud->inicio_programado->format('d-m-Y H:i') }} a {{ $solicitud->termino_programado->format('H:i') }}</dd></div>
             <div><dt class="text-gray-500">Cantidad y tipo</dt><dd>{{ number_format($solicitud->cantidad_litros, 0, ',', '.') }} L de {{ $solicitud->tipo_combustible }}</dd></div>
-            <div><dt class="text-gray-500">Proveedor</dt><dd>{{ $solicitud->proveedor->razon_social }} (SEC vence {{ $solicitud->proveedor->sec_vence?->format('d-m-Y') ?? 'sin dato' }})</dd></div>
+            <div><dt class="text-gray-500">Proveedor</dt><dd>{{ $solicitud->proveedor->razon_social }} (SEC {{ $solicitud->proveedor->sec_sin_vencimiento ? 'sin vencimiento' : 'vence '.($solicitud->proveedor->sec_vence?->format('d-m-Y') ?? 'sin dato') }})</dd></div>
+            @if ($solicitud->autorizada_at || $solicitud->vehiculo_patente)
+                <div><dt class="text-gray-500">Camión</dt><dd>{{ $solicitud->vehiculo_patente ?? 'El proveedor aún no lo indica' }}</dd></div>
+            @endif
             <div><dt class="text-gray-500">Responsable de vigilancia</dt><dd>{{ $solicitud->responsable_vigilancia }}</dd></div>
             <div><dt class="text-gray-500">Vigilancia especial</dt><dd>{{ $solicitud->vigilancia_especial ? 'Sí: '.$solicitud->vigilancia_motivo : 'No' }}</dd></div>
             @if ($solicitud->faena_simultanea)

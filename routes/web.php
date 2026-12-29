@@ -31,9 +31,11 @@ Route::prefix(config('app.prefijo'))->group(function () {
         Route::middleware('can:proveedor')->group(function () {
             Route::get('mis-vehiculos', [VehiculoController::class, 'index'])->name('vehiculos.index');
             Route::post('mis-vehiculos', [VehiculoController::class, 'store'])->name('vehiculos.store');
+            Route::post('mis-vehiculos/inscripcion', [VehiculoController::class, 'inscripcion'])->name('vehiculos.inscripcion');
             Route::put('mis-vehiculos/{vehiculo}', [VehiculoController::class, 'update'])->name('vehiculos.update');
             Route::delete('mis-vehiculos/{vehiculo}', [VehiculoController::class, 'destroy'])->name('vehiculos.destroy');
         });
+        Route::get('inscripciones/{inscripcion}', [VehiculoController::class, 'archivoInscripcion'])->name('inscripciones.archivo');
         Route::get('documentos/{documento}', [VehiculoController::class, 'documento'])->name('vehiculos.documento');
 
         Volt::route('admin/cuentas', 'admin.cuentas')->middleware('can:administrar')->name('admin.cuentas');

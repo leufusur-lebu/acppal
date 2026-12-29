@@ -2,6 +2,7 @@
 
 use App\Livewire\Actions\Logout;
 use App\Enums\EstadoVehiculo;
+use App\Models\InscripcionSec;
 use App\Models\Vehiculo;
 use Livewire\Volt\Component;
 
@@ -17,10 +18,12 @@ new class extends Component
         $this->redirectRoute('portal.ingresar', navigate: true);
     }
 
-    /** Vehículos por aprobar, para avisar en el menú de la Administración. */
+    /** Vehículos e inscripciones SEC por aprobar, para avisar en el menú de la Administración. */
     public function with(): array
     {
-        return ['pendientes' => auth()->user()?->can('administrar') ? Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->count() : 0];
+        return ['pendientes' => auth()->user()?->can('administrar') 
+            ? Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->count() + InscripcionSec::query()->enEstado(EstadoVehiculo::Pendiente)->count()
+            : 0];
     }
 }; ?>
 

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -50,10 +51,32 @@ class Vehiculo extends Model
         return $this->documentos->firstWhere('tipo', $tipo);
     }
 
+    /** Aprobado y con todos sus documentos vigentes hoy. */
+    public function estaAlDia(): bool
+    {
+        return $this->estado === EstadoVehiculo::Aprobado
+            && collect(TipoDocumento::cases())->every(fn (TipoDocumento $tipo) => $this->documento($tipo)?->estaVigente() === true);
+    }
+
     /** @param  Builder<Vehiculo>  $query */
     public function scopeEnEstado(Builder $query, EstadoVehiculo $estado): void
     {
         $query->where('estado', $estado);
+    }
+
+    /**
+     * Aprobados y con todos sus documentos vigentes en la fecha: los que se pueden enviar a una faena.
+     *
+     * @param  Builder<Vehiculo>  $query
+     */
+    public function scopeAlDiaAl(Builder $query, Carbon $fecha): void
+    {
+        $query->where('estado', EstadoVehiculo::Aprobado);
+
+        foreach (TipoDocumento::cases() as $tipo) {
+            $query->whereHas('documentos', fn ($q) => $q->where('tipo', $tipo)
+                ->where(fn ($q) => $q->whereNull('vence')->orWhereDate('vence', '>=', $fecha->toDateString())));
+        }
     }
 
     /** Al ingresar o cambiar documentos, la Administración debe revisar de nuevo. */
@@ -68,8 +91,7 @@ class Vehiculo extends Model
     }
 
     /**
-     * Aprueba el vehículo si tiene todos sus documentos vigentes. La autorización SEC revisada
-     * pasa a la empresa, que es donde se exige para autorizar una faena.
+     * Aprueba el vehículo si tiene todos sus documentos vigentes.
      *
      * @throws VehiculoNoAprobable
      */
@@ -99,12 +121,6 @@ class Vehiculo extends Model
                 'revisado_at' => now(),
                 'revisado_por_id' => $revisor->id,
             ])->save();
-
-            $sec = $this->documento(TipoDocumento::Sec);
-
-            if ($this->proveedor->sec_vence === null || $sec->vence->gt($this->proveedor->sec_vence)) {
-                $this->proveedor->update(['sec_numero' => $sec->numero, 'sec_vence' => $sec->vence]);
-            }
         });
     }
 

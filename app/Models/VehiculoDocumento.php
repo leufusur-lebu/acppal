@@ -26,14 +26,9 @@ class VehiculoDocumento extends Model
         return $this->belongsTo(Vehiculo::class);
     }
 
-    /** Por ejemplo: "BBCL23, Revisión técnica (vence 15-10-2027)". */
-    public function descripcion(): string
-    {
-        return "{$this->vehiculo->patente}, {$this->tipo->etiqueta()} (vence {$this->vence->format('d-m-Y')})";
-    }
-
     public function estaVigente(): bool
     {
-        return $this->vence->endOfDay()->isFuture();
+        // Sin fecha = declarado sin vencimiento (solo se permite en la inscripción SEC)
+        return $this->vence === null || $this->vence->endOfDay()->isFuture();
     }
 }

@@ -14,15 +14,33 @@ new #[Layout('layouts.app')] class extends Component
     public string $folio_capitania = '';
     public string $inspeccion_polmar = '';
     public string $aviso_canal = 'VHF 16';
+    public string $vehiculo_id = '';
 
     public function mount(Solicitud $solicitud): void
     {
         abort_unless($solicitud->esVisiblePara(auth()->user()), 403);
         $this->solicitud = $solicitud;
+        $this->vehiculo_id = (string) $solicitud->vehiculo_id;
+    }
+
+    public function elegirVehiculo(): void
+    {
+        $this->resetValidation();
+
+        try {
+            $this->solicitud->asignarVehiculo((int) $this->vehiculo_id, auth()->user());
+        } catch (TransicionNoPermitida $e) {
+            $this->addError('vehiculo_id', $this->vehiculo_id === '' ? 'Elige una patente.' : $e->getMessage());
+
+            return;
+        }
+
+        session()->flash('estado', "Camión {$this->solicitud->vehiculo_patente} guardado para esta faena.");
     }
 
     public function cambiarEstado(string $destino): void
     {
+        $this->resetValidation();
         $estado = EstadoSolicitud::from($destino);
 
         try {
@@ -53,9 +71,11 @@ new #[Layout('layouts.app')] class extends Component
             'editable' => false,
             'puedeFinex' => false,
             // Se avisa antes de que la Capitanía intente autorizar
-            'documentosVencidos' => $usuario->rol->veTodo() && $this->solicitud->estado === EstadoSolicitud::Enviada
-                ? $this->solicitud->proveedor->documentosVencidosAl($this->solicitud->termino_programado)
-                : collect(),
+            'impedimentos' => $usuario->rol->veTodo() && $this->solicitud->estado === EstadoSolicitud::Enviada
+                ? $this->solicitud->proveedor->impedimentosAl($this->solicitud->termino_programado)
+                : [],
+            'puedeElegirVehiculo' => $puedeElegirVehiculo = $this->solicitud->puedeElegirVehiculo($usuario),
+            'vehiculos' => $puedeElegirVehiculo ? $this->solicitud->vehiculosDisponibles()->get() : collect(),
             'mismoHorario' => $usuario->rol->veTodo() && ! $this->solicitud->estado->esFinal()
                 ? $this->solicitud->faenasEnMismoHorario()
                 : collect(),
@@ -80,12 +100,12 @@ new #[Layout('layouts.app')] class extends Component
                     <div class="rounded-md bg-green-50 p-4 text-sm text-green-700">{{ session('estado') }}</div>
                 @endif
 
-                @if ($documentosVencidos->isNotEmpty())
+                @if ($impedimentos)
                     <div class="rounded-md bg-red-50 p-4 text-sm text-red-700">
-                        <p class="font-medium">No se puede autorizar: el proveedor tiene documentos que no estarán vigentes en la fecha de la faena.</p>
+                        <p class="font-medium">No se puede autorizar por ahora:</p>
                         <ul class="mt-2 list-disc ps-5">
-                            @foreach ($documentosVencidos as $documento)
-                                <li>{{ $documento->descripcion() }}</li>
+                            @foreach ($impedimentos as $impedimento)
+                                <li>{{ $impedimento }}</li>
                             @endforeach
                         </ul>
                     </div>
@@ -111,6 +131,26 @@ new #[Layout('layouts.app')] class extends Component
             </div>
 
             <div class="space-y-6">
+                @if ($puedeElegirVehiculo)
+                    <form wire:submit="elegirVehiculo" class="bg-white shadow-sm sm:rounded-lg p-6 space-y-3">
+                        <h3 class="font-medium text-gray-900">Camión que enviarás</h3>
+                        @if ($vehiculos->isEmpty())
+                            <p class="text-sm text-red-700">No tienes camiones aprobados con sus documentos al día para esa fecha.
+                                Revísalos en <a href="{{ route('vehiculos.index') }}" class="underline">Mis vehículos</a>.</p>
+                        @else
+                            <select wire:model="vehiculo_id" aria-label="Camión que enviarás" class="block w-full border-gray-300 rounded-md shadow-sm text-sm">
+                                <option value="">Elige una patente</option>
+                                @foreach ($vehiculos as $vehiculo)
+                                    <option value="{{ $vehiculo->id }}">{{ $vehiculo->patente }}</option>
+                                @endforeach
+                            </select>
+                            <p class="text-xs text-gray-500">Solo aparecen los que tienen sus documentos al día. Puedes cambiarlo hasta que comience la faena.</p>
+                            <x-primary-button>Guardar camión</x-primary-button>
+                        @endif
+                        <x-input-error :messages="$errors->get('vehiculo_id')" />
+                    </form>
+                @endif
+
                 @if ($editable || $acciones || $puedeFinex)
                     <section class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4">
                         <h3 class="font-medium text-gray-900">Acciones</h3>
