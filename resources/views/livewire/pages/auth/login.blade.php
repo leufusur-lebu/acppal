@@ -71,6 +71,6 @@ new #[Layout('layouts.guest')] class extends Component
 
     <p class="mt-6 border-t border-gray-200 pt-4 text-sm text-gray-600">
         ¿Eres proveedor de combustible?
-        <a href="{{ route('proveedor.ingresar') }}" wire:navigate class="text-indigo-600 hover:underline">Ingresa con tu RUT y la patente del vehículo</a>
+        <a href="{{ route('proveedor.ingresar') }}" wire:navigate class="text-indigo-600 hover:underline">Ingresa con tu RUT o regístrate</a>
     </p>
 </div>

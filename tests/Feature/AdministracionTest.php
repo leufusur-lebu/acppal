@@ -13,40 +13,24 @@ test('solo la Administración entra a cuentas y proveedores', function (Rol $rol
     $this->get(route('admin.proveedores'))->assertForbidden();
 })->with([Rol::Capitania, Rol::Proveedor]);
 
-test('la Administración crea una cuenta de Capitanía con contraseña temporal', function () {
+test('la Administración crea una cuenta de proveedor con contraseña temporal', function () {
+    $proveedor = Proveedor::factory()->create();
     $this->actingAs(User::factory()->conRol(Rol::Administracion)->create());
 
     $componente = Volt::test('admin.cuentas')
-        ->set('name', 'Guardia Capitanía')
-        ->set('email', 'guardia@ejemplo.cl')
-        ->set('rol', 'capitania')
-        ->call('guardar')
-        ->assertHasNoErrors();
-
-    $usuario = User::where('email', 'guardia@ejemplo.cl')->sole();
-    expect($usuario->rol)->toBe(Rol::Capitania)
-        ->and(Hash::check($componente->get('claveTemporal'), $usuario->password))->toBeTrue();
-});
-
-test('no se crean cuentas nuevas de proveedor, pero las antiguas se pueden editar', function () {
-    $antigua = User::factory()->proveedorDe(Proveedor::factory()->create())->create();
-    $this->actingAs(User::factory()->conRol(Rol::Administracion)->create());
-
-    Volt::test('admin.cuentas')
-        ->set('name', 'Operador')
+        ->set('name', 'Operador Combustibles')
         ->set('email', 'operador@ejemplo.cl')
         ->set('rol', 'proveedor')
-        ->set('proveedor_id', (string) $antigua->proveedor_id)
         ->call('guardar')
-        ->assertHasErrors('rol');
-
-    Volt::test('admin.cuentas')
-        ->call('editar', $antigua->id)
-        ->set('name', 'Nombre corregido')
+        ->assertHasErrors('proveedor_id')
+        ->set('proveedor_id', (string) $proveedor->id)
         ->call('guardar')
         ->assertHasNoErrors();
 
-    expect($antigua->fresh())->name->toBe('Nombre corregido')->rol->toBe(Rol::Proveedor);
+    $usuario = User::where('email', 'operador@ejemplo.cl')->sole();
+    expect($usuario->rol)->toBe(Rol::Proveedor)
+        ->and($usuario->proveedor_id)->toBe($proveedor->id)
+        ->and(Hash::check($componente->get('claveTemporal'), $usuario->password))->toBeTrue();
 });
 
 test('no se pueden crear cuentas de armador ni de capitán', function () {

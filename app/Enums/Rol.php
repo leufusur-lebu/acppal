@@ -7,9 +7,8 @@ namespace App\Enums;
  *
  * Armador y capitán no tienen cuenta: se identifican con su RUT en el portal público
  * y su rol es la calidad con que están vinculados a la embarcación.
- * El proveedor ingresa con el RUT de la empresa y la patente de un vehículo aprobado; las cuentas de
- * proveedor creadas antes siguen funcionando, pero ya no se crean nuevas.
- * Capitanía y Administración ingresan con usuario y contraseña.
+ * Capitanía y Administración ingresan con correo y contraseña; el proveedor, con el RUT de la
+ * empresa y contraseña, y puede registrarse por su cuenta.
  */
 enum Rol: string
 {
@@ -48,13 +47,9 @@ enum Rol: string
         return [self::Armador, self::Capitan];
     }
 
-    /**
-     * Roles para los que se crean cuentas.
-     *
-     * @return list<self>
-     */
+    /** @return list<self> */
     public static function conCuenta(): array
     {
-        return [self::Capitania, self::Administracion];
+        return [self::Capitania, self::Administracion, self::Proveedor];
     }
 }

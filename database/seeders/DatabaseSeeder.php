@@ -13,9 +13,9 @@ use Illuminate\Database\Seeder;
 class DatabaseSeeder extends Seeder
 {
     /**
-     * Datos de demostración. Cuentas (contraseña "password"): capitania@ y administracion@acppal.test.
-     * En el portal público se puede probar con el RUT 11.111.111-1 (armador de LEB-0001),
-     * y en el ingreso de proveedores con el RUT 76.123.456-0 y la patente BBCL23 (AB1234 está pendiente de aprobación).
+     * Datos de demostración. Cuentas (contraseña "password"): capitania@, administracion@ y proveedor@acppal.test.
+     * El proveedor también entra en el ingreso de proveedores con el RUT 76.123.456-0.
+     * En el portal público se puede probar con el RUT 11.111.111-1 (armador de LEB-0001).
      */
     public function run(): void
     {
@@ -29,8 +29,10 @@ class DatabaseSeeder extends Seeder
 
         User::factory()->conRol(Rol::Capitania)->create(['name' => 'Capitanía de Puerto de Lebu', 'email' => 'capitania@acppal.test']);
         User::factory()->conRol(Rol::Administracion)->create(['name' => 'Administración del Puerto', 'email' => 'administracion@acppal.test']);
-        Vehiculo::factory()->for($proveedor)->create(['patente' => 'BBCL23']);
-        Vehiculo::factory()->for($proveedor)->pendiente()->create(['patente' => 'AB1234', 'contacto' => 'Chofer Demo, +56912345678']);
+        User::factory()->proveedorDe($proveedor)->create(['name' => 'Proveedor Demo', 'email' => 'proveedor@acppal.test']);
+
+        Vehiculo::factory()->for($proveedor)->conDocumentos()->aprobado()->create(['patente' => 'BBCL23']);
+        Vehiculo::factory()->for($proveedor)->conDocumentos()->create(['patente' => 'AB1234']);
 
         $embarcacion = Embarcacion::create(['matricula' => 'LEB-0001', 'nombre' => 'Don Lucho', 'senal_llamada' => 'CA1234']);
         Persona::create(['rut' => '11.111.111-1', 'nombre' => 'Armador Demo'])->vincular($embarcacion, Rol::Armador);

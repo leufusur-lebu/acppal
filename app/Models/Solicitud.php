@@ -107,20 +107,11 @@ class Solicitud extends Model
     {
         match ($usuario->rol) {
             Rol::Capitania, Rol::Administracion => $query->where('estado', '!=', EstadoSolicitud::Borrador),
-            Rol::Proveedor => $query->deProveedor($usuario->proveedor_id ?? 0),
+            Rol::Proveedor => $query
+                ->where('proveedor_id', $usuario->proveedor_id ?? 0)
+                ->whereIn('estado', [EstadoSolicitud::Autorizada, EstadoSolicitud::EnFaena, EstadoSolicitud::Suspendida, EstadoSolicitud::Terminada]),
             default => $query->whereRaw('1 = 0'),
         };
-    }
-
-    /**
-     * Faenas asignadas a un proveedor, desde que la Capitanía las autoriza.
-     *
-     * @param  Builder<Solicitud>  $query
-     */
-    public function scopeDeProveedor(Builder $query, int $proveedorId): void
-    {
-        $query->where('proveedor_id', $proveedorId)
-            ->whereIn('estado', [EstadoSolicitud::Autorizada, EstadoSolicitud::EnFaena, EstadoSolicitud::Suspendida, EstadoSolicitud::Terminada]);
     }
 
     /**
@@ -133,28 +124,21 @@ class Solicitud extends Model
         $query->whereIn('embarcacion_id', $persona->embarcaciones()->select('embarcaciones.id'));
     }
 
-    public function esVisiblePara(User|Persona|Vehiculo $actor): bool
+    public function esVisiblePara(User|Persona $actor): bool
     {
-        return match (true) {
-            $actor instanceof Persona => $this->rolDe($actor) !== null,
-            $actor instanceof Vehiculo => static::query()->deProveedor($actor->proveedor_id)->whereKey($this->id)->exists(),
-            default => static::query()->visiblesPara($actor)->whereKey($this->id)->exists(),
-        };
+        return $actor instanceof Persona
+            ? $this->rolDe($actor) !== null
+            : static::query()->visiblesPara($actor)->whereKey($this->id)->exists();
     }
 
     /**
-     * Rol con que el actor interviene en esta solicitud: el de su cuenta, proveedor si ingresó con
-     * un vehículo de la empresa asignada, o la calidad (armador o capitán) con que su RUT está
-     * vinculado a la matrícula. Null si no tiene vínculo.
+     * Rol con que el actor interviene en esta solicitud: el de su cuenta, o la calidad
+     * (armador o capitán) con que su RUT está vinculado a la matrícula. Null si no tiene vínculo.
      */
-    public function rolDe(User|Persona|Vehiculo $actor): ?Rol
+    public function rolDe(User|Persona $actor): ?Rol
     {
         if ($actor instanceof Persona) {
             return $actor->calidadEn($this->embarcacion_id);
-        }
-
-        if ($actor instanceof Vehiculo) {
-            return $actor->estaAprobado() && $this->proveedor_id === $actor->proveedor_id ? Rol::Proveedor : null;
         }
 
         return match ($actor->rol) {
@@ -164,7 +148,7 @@ class Solicitud extends Model
         };
     }
 
-    public function esEditablePor(User|Persona|Vehiculo $actor): bool
+    public function esEditablePor(User|Persona $actor): bool
     {
         return in_array($this->estado, [EstadoSolicitud::Borrador, EstadoSolicitud::Observada], true)
             && $this->rolDe($actor)?->esSolicitante() === true;
@@ -175,7 +159,7 @@ class Solicitud extends Model
      *
      * @return list<EstadoSolicitud>
      */
-    public function accionesDisponiblesPara(User|Persona|Vehiculo $actor): array
+    public function accionesDisponiblesPara(User|Persona $actor): array
     {
         $rol = $this->rolDe($actor);
 
@@ -199,7 +183,7 @@ class Solicitud extends Model
      *
      * @throws TransicionNoPermitida
      */
-    public function cambiarEstado(EstadoSolicitud $destino, User|Persona|Vehiculo $actor, ?string $motivo = null, array $datos = []): void
+    public function cambiarEstado(EstadoSolicitud $destino, User|Persona $actor, ?string $motivo = null, array $datos = []): void
     {
         if (! $this->estado->puedePasarA($destino, $this->rolDe($actor))) {
             throw new TransicionNoPermitida(
@@ -241,7 +225,6 @@ class Solicitud extends Model
             $this->historial()->create([
                 'user_id' => $actor instanceof User ? $actor->id : null,
                 'persona_id' => $actor instanceof Persona ? $actor->id : null,
-                'patente' => $actor instanceof Vehiculo ? $actor->patente : null,
                 'estado_anterior' => $anterior,
                 'estado_nuevo' => $destino,
                 'motivo' => $motivo,

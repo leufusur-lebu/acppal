@@ -9,8 +9,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 /**
- * Cuentas de Capitanía y Administración. Los proveedores ingresan con RUT y patente (ver admin.proveedores);
- * sus cuentas antiguas se pueden editar, pero no se crean nuevas. Solo para la Administración del puerto.
+ * Cuentas de Capitanía, Administración y proveedores. Solo para la Administración del puerto.
  */
 new #[Layout('layouts.app')] class extends Component
 {
@@ -47,14 +46,6 @@ new #[Layout('layouts.app')] class extends Component
         $this->resetValidation();
     }
 
-    /** @return list<Rol> */
-    private function rolesPermitidos(): array
-    {
-        $esProveedor = $this->editandoId && User::find($this->editandoId)?->rol === Rol::Proveedor;
-
-        return $esProveedor ? [...Rol::conCuenta(), Rol::Proveedor] : Rol::conCuenta();
-    }
-
     public function guardar(): void
     {
         $this->authorize('administrar');
@@ -62,7 +53,7 @@ new #[Layout('layouts.app')] class extends Component
         $datos = $this->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($this->editandoId)],
-            'rol' => ['required', Rule::in(array_map(fn (Rol $rol) => $rol->value, $this->rolesPermitidos()))],
+            'rol' => ['required', Rule::in(array_map(fn (Rol $rol) => $rol->value, Rol::conCuenta()))],
             'proveedor_id' => ['nullable', 'required_if:rol,proveedor', 'exists:proveedores,id'],
         ], ['proveedor_id.required_if' => 'Elige la empresa del proveedor.']);
 
@@ -104,7 +95,7 @@ new #[Layout('layouts.app')] class extends Component
     {
         return [
             'usuarios' => User::query()->with('proveedor')->orderBy('rol')->orderBy('name')->get(),
-            'roles' => $this->rolesPermitidos(),
+            'roles' => Rol::conCuenta(),
             'proveedores' => Proveedor::query()->orderBy('razon_social')->get(),
         ];
     }
@@ -195,7 +186,7 @@ new #[Layout('layouts.app')] class extends Component
                     </div>
                 @endif
 
-                <p class="text-xs text-gray-500">Al crear la cuenta se genera una contraseña temporal para entregar a la persona. Los proveedores no necesitan cuenta: aprueba sus patentes en <a href="{{ route('admin.proveedores') }}" wire:navigate class="underline">Proveedores</a>.</p>
+                <p class="text-xs text-gray-500">Al crear la cuenta se genera una contraseña temporal para entregar a la persona.</p>
 
                 <div class="flex justify-end gap-3">
                     @if ($editandoId)

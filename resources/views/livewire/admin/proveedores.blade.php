@@ -1,17 +1,17 @@
 <?php
 
-use App\Exceptions\PatenteNoDisponible;
+use App\Enums\EstadoVehiculo;
+use App\Exceptions\VehiculoNoAprobable;
 use App\Models\Proveedor;
 use App\Models\Vehiculo;
 use App\Support\Rut;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 /**
- * Empresas abastecedoras, su autorización SEC (resolución 12.600, A.2 y B.1) y sus patentes:
- * aprueba las que piden los proveedores. Solo para la Administración.
+ * Empresas abastecedoras y su autorización SEC (resolución 12.600, A.2 y B.1),
+ * y revisión de los vehículos que ingresan los proveedores. Solo para la Administración.
  */
 new #[Layout('layouts.app')] class extends Component
 {
@@ -23,9 +23,8 @@ new #[Layout('layouts.app')] class extends Component
     public string $sec_numero = '';
     public string $sec_vence = '';
 
-    /** @var list<string> Patentes aprobadas del proveedor en edición; se guardan junto con el formulario. */
-    public array $patentes = [];
-    public string $patente = '';
+    /** @var array<int, string> Motivo de rechazo escrito para cada vehículo. */
+    public array $motivos = [];
 
     public function mount(): void
     {
@@ -34,7 +33,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function nuevo(): void
     {
-        $this->reset();
+        $this->reset('editandoId', 'razon_social', 'rut', 'telefono', 'sec_numero', 'sec_vence');
         $this->resetValidation();
     }
 
@@ -47,77 +46,7 @@ new #[Layout('layouts.app')] class extends Component
         $this->telefono = (string) $proveedor->telefono;
         $this->sec_numero = (string) $proveedor->sec_numero;
         $this->sec_vence = (string) $proveedor->sec_vence?->format('Y-m-d');
-        $this->patentes = $proveedor->vehiculos()->aprobados()->pluck('patente')->all();
-        $this->patente = '';
         $this->resetValidation();
-    }
-
-    public function agregarPatente(): bool
-    {
-        $this->resetValidation('patente');
-        $patente = Vehiculo::normalizarPatente($this->patente);
-
-        if ($patente === null) {
-            $this->addError('patente', Vehiculo::MENSAJE_FORMATO);
-
-            return false;
-        }
-
-        if (! $this->patenteDisponible($patente)) {
-            return false;
-        }
-
-        $this->patentes = array_values(array_unique([...$this->patentes, $patente]));
-        $this->patente = '';
-
-        return true;
-    }
-
-    public function aprobarPatente(int $id): void
-    {
-        $this->authorize('administrar');
-        $vehiculo = Vehiculo::query()->pendientes()->with('proveedor')->findOrFail($id);
-
-        try {
-            $vehiculo->aprobar(auth()->user());
-        } catch (PatenteNoDisponible $e) {
-            $this->addError('pendientes', $e->getMessage());
-
-            return;
-        }
-
-        // Si se está editando esa empresa, que el guardado no quite la patente recién aprobada
-        if ($this->editandoId === $vehiculo->proveedor_id) {
-            $this->patentes = array_values(array_unique([...$this->patentes, $vehiculo->patente]));
-        }
-
-        session()->flash('estado', "Patente {$vehiculo->patente} aprobada para {$vehiculo->proveedor->razon_social}.");
-    }
-
-    public function rechazarPatente(int $id): void
-    {
-        $this->authorize('administrar');
-        $vehiculo = Vehiculo::query()->pendientes()->findOrFail($id);
-        $vehiculo->delete();
-        session()->flash('estado', "Patente {$vehiculo->patente} rechazada.");
-    }
-
-    public function quitarPatente(string $patente): void
-    {
-        $this->patentes = array_values(array_diff($this->patentes, [$patente]));
-    }
-
-    /** Una patente aprobada pertenece a un solo proveedor. */
-    private function patenteDisponible(string $patente): bool
-    {
-        $otro = Vehiculo::query()->aprobados()->with('proveedor')->where('patente', $patente)
-            ->where('proveedor_id', '!=', $this->editandoId ?? 0)->first();
-
-        if ($otro) {
-            $this->addError('patente', "La patente {$patente} ya está aprobada para {$otro->proveedor->razon_social}.");
-        }
-
-        return $otro === null;
     }
 
     public function guardar(): void
@@ -134,39 +63,56 @@ new #[Layout('layouts.app')] class extends Component
         ]);
         $datos['sec_vence'] = $datos['sec_vence'] ?: null;
 
-        // Si quedó una patente escrita sin presionar "Agregar", se incluye igual
-        if (trim($this->patente) !== '' && ! $this->agregarPatente()) {
+        $proveedor = Proveedor::updateOrCreate(['id' => $this->editandoId], $datos);
+        session()->flash('estado', "Proveedor {$proveedor->razon_social} guardado.");
+        $this->nuevo();
+    }
+
+    public function aprobarVehiculo(int $id): void
+    {
+        $this->authorize('administrar');
+        $this->resetValidation();
+        $vehiculo = Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->findOrFail($id);
+
+        try {
+            $vehiculo->aprobar(auth()->user());
+        } catch (VehiculoNoAprobable $e) {
+            $this->addError("vehiculo.{$id}", $e->getMessage());
+
             return;
         }
 
-        foreach ($this->patentes as $patente) {
-            if (! $this->patenteDisponible($patente)) {
-                return;
-            }
+        // Si esa empresa está abierta en el formulario, se recarga para no pisar la SEC recién revisada
+        if ($this->editandoId === $vehiculo->proveedor_id) {
+            $this->editar($vehiculo->proveedor_id);
         }
 
-        $proveedor = DB::transaction(function () use ($datos) {
-            $proveedor = Proveedor::updateOrCreate(['id' => $this->editandoId], $datos);
-            $proveedor->vehiculos()->aprobados()->whereNotIn('patente', $this->patentes)->delete();
+        session()->flash('estado', "Vehículo {$vehiculo->patente} aprobado.");
+    }
 
-            foreach ($this->patentes as $patente) {
-                $proveedor->vehiculos()->firstOrCreate(['patente' => $patente])->aprobar(auth()->user());
-            }
+    public function rechazarVehiculo(int $id): void
+    {
+        $this->authorize('administrar');
+        $this->resetValidation();
+        $vehiculo = Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->findOrFail($id);
+        $motivo = trim($this->motivos[$id] ?? '');
 
-            return $proveedor;
-        });
+        if ($motivo === '') {
+            $this->addError("vehiculo.{$id}", 'Escribe el motivo del rechazo, para que el proveedor sepa qué corregir.');
 
-        session()->flash('estado', "Proveedor {$proveedor->razon_social} guardado.");
-        $this->nuevo();
+            return;
+        }
+
+        $vehiculo->rechazar(auth()->user(), mb_substr($motivo, 0, 1000));
+        unset($this->motivos[$id]);
+        session()->flash('estado', "Vehículo {$vehiculo->patente} rechazado.");
     }
 
     public function with(): array
     {
         return [
-            'proveedores' => Proveedor::query()
-                ->with(['vehiculos' => fn ($q) => $q->aprobados()])
-                ->orderBy('razon_social')->get(),
-            'pendientes' => Vehiculo::query()->pendientes()->with('proveedor')->oldest('id')->get(),
+            'proveedores' => Proveedor::query()->with(['vehiculos', 'usuarios'])->orderBy('razon_social')->get(),
+            'pendientes' => Vehiculo::query()->enEstado(EstadoVehiculo::Pendiente)->with(['proveedor', 'documentos'])->oldest('updated_at')->get(),
         ];
     }
 }; ?>
@@ -183,21 +129,20 @@ new #[Layout('layouts.app')] class extends Component
                     <div class="rounded-md bg-green-50 p-4 text-sm text-green-700">{{ session('estado') }}</div>
                 @endif
 
-                @if ($pendientes->isNotEmpty() || $errors->has('pendientes'))
+                @if ($pendientes->isNotEmpty())
                     <section class="bg-white shadow-sm sm:rounded-lg p-6">
-                        <h3 class="font-medium text-gray-900">Patentes pendientes de aprobación ({{ $pendientes->count() }})</h3>
-                        <x-input-error :messages="$errors->get('pendientes')" class="mt-2" />
-                        <ul class="mt-2 divide-y divide-gray-100 text-sm">
+                        <h3 class="font-medium text-gray-900">Vehículos pendientes de aprobación ({{ $pendientes->count() }})</h3>
+                        <ul class="mt-2 divide-y divide-gray-100">
                             @foreach ($pendientes as $vehiculo)
-                                <li wire:key="pendiente-{{ $vehiculo->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3">
-                                    <div>
-                                        <span class="font-mono font-semibold">{{ $vehiculo->patente }}</span> · {{ $vehiculo->proveedor->razon_social }}
-                                        <p class="text-gray-500">{{ $vehiculo->contacto }} · {{ $vehiculo->created_at->format('d-m-Y H:i') }}</p>
+                                <li wire:key="pendiente-{{ $vehiculo->id }}" class="space-y-3 py-4">
+                                    <p><span class="font-mono font-semibold">{{ $vehiculo->patente }}</span> · {{ $vehiculo->proveedor->razon_social }} <span class="text-sm text-gray-500">RUT {{ $vehiculo->proveedor->rut }}</span></p>
+                                    <x-vehiculo.documentos :vehiculo="$vehiculo" />
+                                    <div class="flex flex-wrap gap-2">
+                                        <button type="button" wire:click="aprobarVehiculo({{ $vehiculo->id }})" class="px-3 py-2 rounded-md bg-gray-800 text-sm text-white hover:bg-gray-700">Aprobar</button>
+                                        <x-text-input wire:model="motivos.{{ $vehiculo->id }}" placeholder="Motivo si rechazas" aria-label="Motivo de rechazo de {{ $vehiculo->patente }}" class="flex-1 min-w-40 text-sm" />
+                                        <button type="button" wire:click="rechazarVehiculo({{ $vehiculo->id }})" class="px-3 py-2 rounded-md border border-red-300 text-sm text-red-700 hover:bg-red-50">Rechazar</button>
                                     </div>
-                                    <div class="flex gap-3">
-                                        <button type="button" wire:click="aprobarPatente({{ $vehiculo->id }})" class="px-3 py-1.5 rounded-md bg-gray-800 text-white hover:bg-gray-700">Aprobar</button>
-                                        <button type="button" wire:click="rechazarPatente({{ $vehiculo->id }})" wire:confirm="¿Rechazar la patente {{ $vehiculo->patente }}?" class="px-3 py-1.5 rounded-md border border-red-300 text-red-700 hover:bg-red-50">Rechazar</button>
-                                    </div>
+                                    <x-input-error :messages="$errors->get('vehiculo.'.$vehiculo->id)" />
                                 </li>
                             @endforeach
                         </ul>
@@ -218,8 +163,14 @@ new #[Layout('layouts.app')] class extends Component
                         <tbody class="divide-y divide-gray-100">
                             @forelse ($proveedores as $proveedor)
                                 <tr wire:key="proveedor-{{ $proveedor->id }}">
-                                    <td class="px-4 py-3">{{ $proveedor->razon_social }}</td>
-                                    <td class="px-4 py-3">{{ $proveedor->rut }}</td>
+                                    <td class="px-4 py-3">
+                                        {{ $proveedor->razon_social }}
+                                        @if ($proveedor->representante_rut)
+                                            <p class="text-xs text-gray-500">{{ $proveedor->representante_nombres }} {{ $proveedor->representante_apellidos }}, RUT {{ $proveedor->representante_rut }}</p>
+                                        @endif
+                                        <p class="text-xs text-gray-500">{{ collect([$proveedor->telefono, ...$proveedor->usuarios->pluck('email')])->filter()->join(' · ') ?: 'Sin cuenta' }}</p>
+                                    </td>
+                                    <td class="px-4 py-3 whitespace-nowrap">{{ $proveedor->rut }}</td>
                                     <td class="px-4 py-3">
                                         {{ $proveedor->sec_numero ?? 'Sin número' }}
                                         @if ($proveedor->sec_vence)
@@ -232,9 +183,9 @@ new #[Layout('layouts.app')] class extends Component
                                     </td>
                                     <td class="px-4 py-3">
                                         @forelse ($proveedor->vehiculos as $vehiculo)
-                                            <span class="inline-block rounded bg-gray-100 px-2 py-0.5 font-mono text-xs">{{ $vehiculo->patente }}</span>
+                                            <p class="whitespace-nowrap"><span class="font-mono">{{ $vehiculo->patente }}</span> <span class="text-xs text-gray-500">{{ $vehiculo->estado->etiqueta() }}</span></p>
                                         @empty
-                                            <span class="text-red-600">Sin patentes aprobadas</span>
+                                            <span class="text-gray-500">Ninguno</span>
                                         @endforelse
                                     </td>
                                     <td class="px-4 py-3 text-right"><button type="button" wire:click="editar({{ $proveedor->id }})" class="text-indigo-600 hover:underline">Editar</button></td>
@@ -245,8 +196,7 @@ new #[Layout('layouts.app')] class extends Component
                         </tbody>
                     </table>
                 </div>
-                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la autorización SEC del proveedor vence antes de la fecha de la faena.</p>
-                <p class="text-sm text-gray-500">Los proveedores ingresan en <a href="{{ route('proveedor.ingresar') }}" class="underline">Ingreso proveedores</a> con el RUT de la empresa y la patente de un vehículo. Las patentes nuevas quedan pendientes hasta que las apruebes aquí.</p>
+                <p class="text-sm text-gray-500">La Capitanía no puede autorizar una faena si la autorización SEC del proveedor vence antes de la fecha de la faena. Al aprobar un vehículo, su autorización SEC se copia a la empresa si vence después de la registrada.</p>
             </div>
 
             <form wire:submit="guardar" class="bg-white shadow-sm sm:rounded-lg p-6 space-y-4 self-start">
@@ -275,25 +225,6 @@ new #[Layout('layouts.app')] class extends Component
                         <x-text-input id="sec_vence" type="date" wire:model="sec_vence" class="mt-1 block w-full" />
                         <x-input-error :messages="$errors->get('sec_vence')" class="mt-2" />
                     </div>
-                </div>
-                <div>
-                    <x-input-label for="patente" value="Patentes aprobadas" />
-                    @if ($patentes)
-                        <ul class="mt-2 flex flex-wrap gap-2">
-                            @foreach ($patentes as $enrolada)
-                                <li wire:key="patente-{{ $enrolada }}" class="inline-flex items-center gap-2 rounded bg-gray-100 px-2 py-1 text-sm">
-                                    <span class="font-mono">{{ $enrolada }}</span>
-                                    <button type="button" wire:click="quitarPatente('{{ $enrolada }}')" class="text-red-600 hover:underline" aria-label="Quitar patente {{ $enrolada }}">Quitar</button>
-                                </li>
-                            @endforeach
-                        </ul>
-                    @endif
-                    <div class="mt-2 flex gap-2">
-                        <x-text-input id="patente" wire:model="patente" wire:keydown.enter.prevent="agregarPatente" placeholder="BBCL23" class="block w-full min-w-0 uppercase placeholder:normal-case" />
-                        <x-secondary-button type="button" wire:click="agregarPatente">Agregar</x-secondary-button>
-                    </div>
-                    <x-input-error :messages="$errors->get('patente')" class="mt-2" />
-                    <p class="mt-1 text-xs text-gray-500">Las que agregues aquí quedan aprobadas al guardar.</p>
                 </div>
                 <div class="flex justify-end gap-3">
                     @if ($editandoId)
